@@ -367,12 +367,70 @@
   }
   setInterval(checkDoses, 30000);
 
+  // ───── Payments & receipts (patients) ─────
+  Object.assign(T.en, {
+    pay_nav: 'Payments & receipts', pay_title: 'Payments & receipts', pay_intro: 'Every Mobile Money payment you started in HFA SilverStrong, with a receipt for each successful one.',
+    pay_none: 'No payments yet.', pay_date: 'Date', pay_for: 'For', pay_amount: 'Amount', pay_status: 'Status', pay_receipt: 'Receipt',
+    pay_p_subscription: 'Monthly plan', pay_p_consultation_fee: 'Consultation fee', pay_p_nurse_home_visit: 'Nurse home visit', pay_p_appointment_reschedule: 'Appointment change fee',
+    pay_s_successful: 'Paid', pay_s_pending: 'Waiting for approval on your phone', pay_s_failed: 'Failed', pay_s_expired: 'Expired', pay_s_cancelled: 'Cancelled',
+    pay_receipt_title: 'Payment receipt', pay_receipt_no: 'Receipt number', pay_paid_to: 'Paid to', pay_payer: 'Paid by', pay_method: 'Method', pay_mtn: 'MTN Mobile Money',
+    pay_mtn_ref: 'MTN transaction ID', pay_print: 'Print or save as PDF', pay_footer: 'Healthy Future Africa · Chenfor Junction, Mile 1, Limbe, Cameroon · healthyfutureafrica@gmail.com',
+    pay_help: 'A problem with a payment? Open Help & support and choose "Payments & plans".'
+  });
+  Object.assign(T.fr, {
+    pay_nav: 'Paiements et reçus', pay_title: 'Paiements et reçus', pay_intro: 'Chaque paiement Mobile Money lancé dans HFA SilverStrong, avec un reçu pour chaque paiement réussi.',
+    pay_none: 'Aucun paiement pour le moment.', pay_date: 'Date', pay_for: 'Objet', pay_amount: 'Montant', pay_status: 'Statut', pay_receipt: 'Reçu',
+    pay_p_subscription: 'Forfait mensuel', pay_p_consultation_fee: 'Frais de consultation', pay_p_nurse_home_visit: 'Visite infirmière à domicile', pay_p_appointment_reschedule: 'Frais de changement de rendez-vous',
+    pay_s_successful: 'Payé', pay_s_pending: 'En attente d’approbation sur votre téléphone', pay_s_failed: 'Échoué', pay_s_expired: 'Expiré', pay_s_cancelled: 'Annulé',
+    pay_receipt_title: 'Reçu de paiement', pay_receipt_no: 'Numéro de reçu', pay_paid_to: 'Payé à', pay_payer: 'Payé par', pay_method: 'Moyen', pay_mtn: 'MTN Mobile Money',
+    pay_mtn_ref: 'Référence de transaction MTN', pay_print: 'Imprimer ou enregistrer en PDF', pay_footer: 'Healthy Future Africa · Chenfor Junction, Mile 1, Limbe, Cameroun · healthyfutureafrica@gmail.com',
+    pay_help: 'Un problème de paiement ? Ouvrez Aide & support et choisissez « Paiements & forfaits ».'
+  });
+  let paymentsCache = [];
+  const payAmount = p => `${Number(p.amount).toLocaleString(LANG === 'fr' ? 'fr-FR' : 'en-US')} ${esc(p.currency)}`;
+  const payFor = p => { const key = 'pay_p_' + p.purpose; const label = t(key) !== key ? t(key) : p.purpose; const target = p.targetId && G(p.targetId); return target ? `${label} — ${target.name}` : p.purpose === 'subscription' && typeof getTierName === 'function' ? `${label} — ${getTierName(p.targetId)}` : label; };
+  const payStatus = p => { const key = 'pay_s_' + p.status; return t(key) !== key ? t(key) : p.status; };
+  async function renderPayments(pc) {
+    $('tbt').textContent = t('pay_title');
+    pc.innerHTML = `<div class="page"><div class="ph"><h2>${esc(t('pay_title'))}</h2><p>${esc(t('pay_intro'))}</p></div><div class="card" id="pay-box"><p class="mu sm">…</p></div><p class="mu sm mt8">${esc(t('pay_help'))}</p></div>`;
+    if (!online()) { $('pay-box').innerHTML = `<p class="mu sm">${esc(t('accounts_unavailable_body'))}</p>`; return; }
+    try {
+      paymentsCache = (await apiRequest('/api/v1/payments')).data.payments || [];
+      const box = $('pay-box'); if (!box) return;
+      box.innerHTML = paymentsCache.length ? `<div class="tw"><table><thead><tr><th>${esc(t('pay_date'))}</th><th>${esc(t('pay_for'))}</th><th>${esc(t('pay_amount'))}</th><th>${esc(t('pay_status'))}</th><th>${esc(t('pay_receipt'))}</th></tr></thead><tbody>${paymentsCache.map(p => `<tr>
+        <td class="mu sm" style="white-space:nowrap">${esc(when(p.completedAt || p.createdAt))}</td><td class="sm">${esc(payFor(p))}</td><td class="sm bo" style="white-space:nowrap">${payAmount(p)}</td>
+        <td><span class="badge ${p.status === 'successful' ? 'bsu' : p.status === 'pending' ? 'bwa' : 'bda'}">${esc(payStatus(p))}</span></td>
+        <td>${p.status === 'successful' ? `<button type="button" class="btn bs bsm" data-novalidate onclick="HFACarePlus.showReceipt('${esc(p.id)}')">${esc(t('pay_receipt'))}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : `<p class="mu sm">${esc(t('pay_none'))}</p>`;
+    } catch (error) { fail($('pay-box'), error); }
+  }
+  function showReceipt(id) {
+    const p = paymentsCache.find(item => item.id === id); if (!p) return;
+    const row = (label, value) => `<tr><th style="text-align:left;padding:6px 12px 6px 0;font-weight:600;white-space:nowrap">${esc(label)}</th><td style="padding:6px 0">${value}</td></tr>`;
+    openMo(`<div class="mh"><div class="mt2">${esc(t('pay_receipt_title'))}</div><button class="mc pc-noprint" onclick="closeMo()">${IC.x}</button></div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><img src="assets/hfa-logo.svg" alt="" style="height:38px"><div><div class="bo">HFA SilverStrong</div><div class="mu sm">Healthy Future Africa</div></div></div>
+      <table style="width:100%;border-collapse:collapse;font-size:.88rem">
+        ${row(t('pay_receipt_no'), `<code>${esc(p.id)}</code>`)}${row(t('pay_date'), esc(when(p.completedAt || p.createdAt)))}
+        ${row(t('pay_payer'), `${esc(CU.name)} · <code>${esc(CU.hfaId || '')}</code>`)}${row(t('pay_for'), esc(payFor(p)))}
+        ${row(t('pay_amount'), `<strong>${payAmount(p)}</strong>`)}${row(t('pay_method'), esc(t('pay_mtn')))}
+        ${p.financialTransactionId ? row(t('pay_mtn_ref'), `<code>${esc(p.financialTransactionId)}</code>`) : ''}${row(t('pay_status'), esc(payStatus(p)))}
+      </table><p class="mu sm mt18">${esc(t('pay_footer'))}</p>
+      <div class="mf pc-noprint"><button class="btn bs" onclick="closeMo()">${esc(t('close'))}</button><button class="btn bp" data-novalidate id="pay-print">${esc(t('pay_print'))}</button></div>`);
+    $('pay-print').addEventListener('click', () => {
+      document.body.classList.add('pc-printing');
+      window.addEventListener('afterprint', () => document.body.classList.remove('pc-printing'), { once: true });
+      window.print();
+    });
+  }
+
   // Menus and pages
   const addNav = (role, item) => { const section = NAV[role]?.[0]; if (section && !section.items.some(entry => entry.id === item.id)) section.items.push(item); };
   addNav('patient', { id: 'my-readings', l: () => t('vr_nav'), i: 'heart' });
   addNav('doctor', { id: 'home-readings', l: () => t('vr_staff_nav'), i: 'heart' });
   addNav('nurse', { id: 'home-readings', l: () => t('vr_staff_nav'), i: 'heart' });
   addNav('patient', { id: 'med-reminders', l: () => t('mr_nav'), i: 'clip' });
+  addNav('patient', { id: 'my-payments', l: () => t('pay_nav'), i: 'file' });
+  PAGES['my-payments'] = ['patient'];
+  PAGE_RENDERERS['my-payments'] = pc => renderPayments(pc);
   PAGES['med-reminders'] = ['patient'];
   PAGE_RENDERERS['med-reminders'] = pc => renderMedReminders(pc);
   PAGES['my-readings'] = ['patient'];
@@ -380,5 +438,5 @@
   PAGE_RENDERERS['my-readings'] = pc => renderMyReadings(pc);
   PAGE_RENDERERS['home-readings'] = renderStaffReadings;
 
-  window.HFACarePlus = { handles, renderPage, paintSlots, showReadings, markTaken, allowAlerts, checkDoses };
+  window.HFACarePlus = { handles, renderPage, paintSlots, showReadings, markTaken, allowAlerts, checkDoses, showReceipt };
 })();
