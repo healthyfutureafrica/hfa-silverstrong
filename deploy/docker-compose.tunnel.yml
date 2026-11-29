@@ -1,0 +1,22 @@
+# Free hosting without a cloud server or bank card: a Cloudflare Tunnel publishes the app running on this
+# computer at https://app.healthyfutureafrica.org. Cloudflare provides the HTTPS certificate; nothing is opened
+# on the office router, and the data stays on this computer.
+# Use together with the base file (see DEPLOY.md, "Free hosting from the office computer"):
+#   docker compose -f docker-compose.yml -f deploy/docker-compose.tunnel.yml up -d --build
+# Needs in .env: CLOUDFLARE_TUNNEL_TOKEN, PUBLIC_APP_URL=https://app.healthyfutureafrica.org
+services:
+  tunnel:
+    image: cloudflare/cloudflared:2024.12.2
+    command: tunnel --no-autoupdate run
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env (Cloudflare, Networks, Tunnels)}
+
+  backend:
+    environment:
+      # Production defaults that cannot be weakened by accident from .env.
+      REQUIRE_ADMIN_MFA: 'true'
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:?Set PUBLIC_APP_URL=https://app.healthyfutureafrica.org in .env}

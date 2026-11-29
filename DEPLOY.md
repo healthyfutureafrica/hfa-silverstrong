@@ -14,6 +14,35 @@ Cloudflare account that manages `healthyfutureafrica.org`, and this repository.
 
 ---
 
+## Free hosting from the office computer (no cloud server, no bank card)
+
+A **Cloudflare Tunnel** (free) publishes the HFA app running on this computer at
+`https://app.healthyfutureafrica.org`. Cloudflare provides the HTTPS certificate, nothing is opened on the
+router, and the health data stays on this computer in Cameroon. The app is online only while this computer
+is on, connected and running Docker Desktop (turn on *Start Docker Desktop when you sign in*, and set
+Windows power settings so the computer never sleeps).
+
+1. Cloudflare dashboard → **Zero Trust** (choose the **Free** plan) → **Networks → Tunnels → Create a tunnel**
+   → **Cloudflared** → name `hfa-app` → in the install step, copy the **token** (the long text after
+   `--token`; you do not need to install anything shown there).
+2. **Public hostname**: subdomain `app`, domain `healthyfutureafrica.org`, service type **HTTP**,
+   URL **`web:8080`**. Save. Cloudflare creates the DNS record itself.
+3. In `.env` in this folder set:
+   ```
+   CLOUDFLARE_TUNNEL_TOKEN=<the token>
+   PUBLIC_APP_URL=https://app.healthyfutureafrica.org
+   PUBLIC_LOGIN_URL=https://app.healthyfutureafrica.org
+   ```
+4. Start (and after every update):
+   ```sh
+   docker compose -f docker-compose.yml -f deploy/docker-compose.tunnel.yml up -d --build
+   ```
+5. Open `https://app.healthyfutureafrica.org`. From then on use that address on this computer too
+   (`http://localhost:8080` refuses sign-in once the public address is set).
+
+Back up the database volume and keep `FILE_ENCRYPTION_KEY` safe (sections 4 and 7). When money allows, move
+to a cloud server below with **Moving existing data**: same data, same address.
+
 ## 1. Create the server
 
 **Google Cloud (recommended first, $300 free trial for 90 days)**
