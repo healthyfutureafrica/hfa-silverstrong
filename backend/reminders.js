@@ -64,8 +64,13 @@ async function sendDueReminders(config, store, mailer, now = Date.now()) {
       const text = message(lang, due.kind, data, other);
       notify.run(randomUUID(), person.id, text, 'Appointments', new Date(now).toISOString());
       count++;
-      if (mailer && person.email) {
-        mailer.send({ to: person.email, subject: lang === 'fr' ? 'Rappel de rendez-vous HFA SilverStrong' : 'HFA SilverStrong appointment reminder', text })
+      // A family member has no email of their own: their guardian gets the email, naming them (the in-app
+      // reminder already shows in the guardian's notifications, see Store#notifications).
+      const guardian = person.guardianId ? store.user(person.guardianId) : null;
+      const reach = guardian?.status === 'active' ? guardian : person;
+      const reachText = reach === person ? text : `${person.name}: ${text}`;
+      if (mailer && reach.email) {
+        mailer.send({ to: reach.email, subject: lang === 'fr' ? 'Rappel de rendez-vous HFA SilverStrong' : 'HFA SilverStrong appointment reminder', text: reachText })
           .catch(() => console.error('Appointment reminder email failed'));
       }
     }

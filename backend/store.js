@@ -112,6 +112,7 @@ class Store {
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_hfa_number ON users(hfa_number) WHERE hfa_number IS NOT NULL');
     // Super Admin "sign in as": the session records who is acting on the account.
     if (!this.db.prepare('PRAGMA table_info(sessions)').all().some(column => column.name === 'impersonator_id')) this.db.exec('ALTER TABLE sessions ADD COLUMN impersonator_id TEXT');
+    if (!this.db.prepare('PRAGMA table_info(sessions)').all().some(column => column.name === 'guardian_id')) this.db.exec('ALTER TABLE sessions ADD COLUMN guardian_id TEXT');
     // Permanent server-side audit log for administrator access (portal previews, sign in as).
     this.db.exec(`CREATE TABLE IF NOT EXISTS audit_log (
       id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, action TEXT NOT NULL, target_id TEXT, details TEXT NOT NULL DEFAULT '{}',
@@ -230,7 +231,7 @@ class Store {
     if (!row) return null;
     const profile = JSON.parse(row.profile);
     return {
-      ...profile, id: row.id, email: row.email.endsWith(PHONE_EMAIL_DOMAIN) ? '' : row.email,
+      ...profile, id: row.id, email: row.email.endsWith(PHONE_EMAIL_DOMAIN) || row.email.endsWith('@family.hfa.invalid') ? '' : row.email,
       avatarUrl: profile.avatarKey ? `/api/v1/users/${encodeURIComponent(row.id)}/avatar?v=${encodeURIComponent(profile.avatarUploadedAt || '')}` : null, name: row.name, role: row.role,
       status: row.status, phone: row.phone, whatsappNumber: row.whatsapp_number,
       whatsappNotificationsConsent: !!row.whatsapp_consent, whatsappVerifiedAt: row.whatsapp_verified_at,
@@ -239,8 +240,15 @@ class Store {
       mfaEnabled: !!row.mfa_enabled_at, mfaEnabledAt: row.mfa_enabled_at || null, passwordChangedAt: row.password_changed_at || null,
       createdAt: row.created_at, hfaId: row.hfa_number || `HFA-${row.role.slice(0, 3).toUpperCase()}-${row.id.slice(-8)}`,
       facilityId: row.facility_id || null, ...this.facilityFields(row.facility_id),
-      ...(row.role === 'admin' ? { adminRole: 'Super Admin', permissions: ['all'] } : {})
+      ...(row.role === 'admin' ? { adminRole: 'Super Admin', permissions: ['all'] } : {}),
+      // A family member (dependant) is covered by their guardian's paid plan.
+      ...(profile.guardianId ? { subscription: this.guardianSubscription(profile.guardianId) } : {})
     };
+  }
+
+  guardianSubscription(guardianId) {
+    const row = this.db.prepare("SELECT profile FROM users WHERE id=? AND role='patient' AND status='active'").get(guardianId);
+    return row ? JSON.parse(row.profile).subscription || null : null;
   }
 
   facilityFields(facilityId) {
@@ -284,21 +292,26 @@ class Store {
       });
   }
 
-  createSession(userId, { impersonatorId = null, ttl = SESSION_TTL } = {}) {
+  createSession(userId, { impersonatorId = null, guardianId = null, ttl = SESSION_TTL } = {}) {
     const token = randomBytes(32).toString('hex');
-    this.db.prepare('INSERT INTO sessions (token_hash,user_id,expires_at,impersonator_id) VALUES (?,?,?,?)').run(digest(token), userId, Date.now() + ttl, impersonatorId);
+    this.db.prepare('INSERT INTO sessions (token_hash,user_id,expires_at,impersonator_id,guardian_id) VALUES (?,?,?,?,?)').run(digest(token), userId, Date.now() + ttl, impersonatorId, guardianId);
     return token;
   }
 
-  /** The signed-in user plus, during "sign in as", the administrator acting on the account. */
+  /**
+   * The signed-in user plus, during "sign in as", the administrator acting on the account, or, while a parent
+   * or carer manages a family member's care, that guardian.
+   */
   sessionDetails(token) {
     if (!token) return null;
-    const row = this.db.prepare('SELECT user_id,impersonator_id FROM sessions WHERE token_hash=? AND expires_at>?').get(digest(token), Date.now());
+    const row = this.db.prepare('SELECT user_id,impersonator_id,guardian_id FROM sessions WHERE token_hash=? AND expires_at>?').get(digest(token), Date.now());
     const user = row && this.user(row.user_id);
     if (!user || !['active', 'pending_approval'].includes(user.status)) return null;
     const impersonator = row.impersonator_id ? this.user(row.impersonator_id) : null;
     if (row.impersonator_id && (impersonator?.role !== 'admin' || impersonator.status !== 'active')) return null;
-    return { user, impersonator };
+    const guardian = row.guardian_id ? this.user(row.guardian_id) : null;
+    if (row.guardian_id && (guardian?.role !== 'patient' || guardian.status !== 'active' || user.guardianId !== guardian.id)) return null;
+    return { user, impersonator, guardian };
   }
 
   audit(actorId, action, { targetId = null, details = {}, ip = null } = {}) {
@@ -384,7 +397,12 @@ class Store {
   }
 
   notifications(userId) {
-    return this.db.prepare('SELECT id,user_id AS userId,message,resource,created_at AS createdAt FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100').all(userId);
+    // A guardian also sees their family members' notifications (members have no phone or sign-in of their own).
+    const members = this.db.prepare("SELECT id,name FROM users WHERE role='patient' AND status!='deleted' AND json_extract(profile,'$.guardianId')=?").all(userId);
+    const names = new Map(members.map(member => [member.id, member.name]));
+    const ids = [userId, ...names.keys()];
+    return this.db.prepare(`SELECT id,user_id AS userId,message,resource,created_at AS createdAt FROM notifications WHERE user_id IN (${ids.map(() => '?').join(',')}) ORDER BY created_at DESC LIMIT 100`).all(...ids)
+      .map(row => names.has(row.userId) ? { ...row, message: `${names.get(row.userId)}: ${row.message}`, familyMemberId: row.userId } : row);
   }
 
   close() { this.db.close(); }

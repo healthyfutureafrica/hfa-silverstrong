@@ -2886,6 +2886,7 @@ function installBackendSession(data, localProfile={}) {
   if (typeof HFAPatientRegistration!=='undefined') DB.users.forEach(HFAPatientRegistration.applyLegacy);
   CU=DB.users.find(user=>user.id===data.user.id);
   window.HFA_IMPERSONATED_BY = data.impersonatedBy || null; // set while a Super Admin is signed in as this account
+  window.HFA_GUARDIAN = data.actingGuardian || null; // set while a parent or carer manages a family member's care
   if (data.notifications) DB.notifications=data.notifications;
   ApiState.authenticated=true;
   window.dispatchEvent(new Event('hfa-session'));
@@ -3793,7 +3794,8 @@ function navigate(page) {
   renderPage(page);
   renderBottomNav();
   // Keep offline work if the app is closed (not while a Super Admin previews or acts for someone else).
-  if (typeof HFAOffline!=='undefined' && !(typeof PortalAccess!=='undefined' && PortalAccess.active())) HFAOffline.saveSoon();
+  // Not while acting for someone else: an administrator's "sign in as", or a guardian managing a family member.
+  if (typeof HFAOffline!=='undefined' && !(typeof PortalAccess!=='undefined' && PortalAccess.active()) && !window.HFA_GUARDIAN) HFAOffline.saveSoon();
 }
 
 function renderProfessionalCompletion(pc) {

@@ -136,5 +136,9 @@
     }
   }
 
-  window.HFAClinicalSync = { start, pull, push, COLLECTIONS, state: () => ({ known, serverTime, started }) };
+  // After switching to another person (a guardian opening a family member's care, or returning), forget this
+  // device's copy of the previous person's records and download the new person's.
+  async function restart() { reset(); for (const name of COLLECTIONS) DB[name] = []; await start(); }
+
+  window.HFAClinicalSync = { start, restart, pull, push, COLLECTIONS, state: () => ({ known, serverTime, started }) };
 })();

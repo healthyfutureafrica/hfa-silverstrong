@@ -13,6 +13,7 @@ const { installAvatarRoutes, saveHealthRecord, withHealth } = require('./records
 const { healthProfile, recordWithConsentTimes, REGIONS } = require('./patient-profile');
 const { installFacilityRoutes } = require('./facilities');
 const { installAdminAccessRoutes, RETURN_COOKIE } = require('./admin-access');
+const { installFamilyRoutes, RETURN_COOKIE: FAMILY_RETURN_COOKIE } = require('./family');
 const { installAccountSecurity } = require('./account-security');
 const { installPrivacyRoutes } = require('./privacy');
 const { installTriageRoutes } = require('./triage');
@@ -162,7 +163,9 @@ function createApp(config, store, provider) {
       || mfaRoute
       || request.method === 'PUT' && request.path === '/api/v1/account/profile'
       || request.method === 'PUT' && request.path === `/api/v1/users/${user.id}/health-profile` && user.role === 'patient'
-      || request.method === 'POST' && request.path === '/api/v1/activity-log';
+      || request.method === 'POST' && request.path === '/api/v1/activity-log'
+      // A guardian can always leave a family member's profile, whatever stage it is at.
+      || request.method === 'POST' && request.path === '/api/v1/family/return' && !!details.guardian;
     const paymentRoute = request.method === 'GET' && (
       request.path === '/api/v1/payments/options'
       || request.path === '/api/v1/payments'
@@ -181,7 +184,9 @@ function createApp(config, store, provider) {
     }
     request.user = user;
     request.impersonator = details.impersonator; // set while a Super Admin is signed in as this account
-    if (config.requireMfa && !user.mfaEnabled && !details.impersonator && !(request.method === 'GET' && request.path === '/api/session') && !mfaRoute && !emergencyRoute) {
+    request.guardian = details.guardian; // set while a parent or carer manages a family member's care
+    // A family member has no sign-in of their own: the guardian already passed two-step sign-in.
+    if (config.requireMfa && !user.mfaEnabled && !details.impersonator && !details.guardian && !(request.method === 'GET' && request.path === '/api/session') && !mfaRoute && !emergencyRoute) {
       return response.status(403).json({ error: 'Set up two-step sign-in before using your account', code: 'mfa_required' });
     }
     next();
@@ -226,6 +231,7 @@ function createApp(config, store, provider) {
   };
   const security = installAccountSecurity(app, config, store, authenticated, { authLimit, startSession, sessionPayload, cookieToken, mailer: createMailer(config) });
   installAccountRecovery(app, store, authenticated, admin, { authLimit, passwordProblem });
+  installFamilyRoutes(app, config, store, authenticated, { cookieToken, sessionPayload });
   installNotifyRoutes(app, config, store, authenticated);
   installDoctorPhotoRoutes(app, config, store, authenticated, admin);
   installHubStats(app, store, authenticated, admin);
@@ -418,18 +424,23 @@ function createApp(config, store, provider) {
   });
   app.post('/api/auth/logout', (request, response) => {
     const signedIn = store.sessionDetails(cookieToken(request));
-    if (signedIn) store.audit(signedIn.impersonator?.id || signedIn.user.id, 'SIGNED_OUT', { targetId: signedIn.user.id, ip: request.ip });
+    if (signedIn) store.audit(signedIn.impersonator?.id || signedIn.guardian?.id || signedIn.user.id, 'SIGNED_OUT', { targetId: signedIn.user.id, ip: request.ip });
     store.logout(cookieToken(request));
-    // Signing out while signed in as someone else also ends the administrator's own session.
-    const returnCookie = (request.headers.cookie || '').split(';').map(value => value.trim()).find(value => value.startsWith(RETURN_COOKIE + '='));
-    if (returnCookie) store.logout(returnCookie.slice(RETURN_COOKIE.length + 1));
-    response.clearCookie(RETURN_COOKIE, { path: '/api' }).clearCookie('hfa_session', { path: '/api' }).sendStatus(204);
+    // Signing out while signed in as someone else (an administrator's "sign in as", or a guardian managing a
+    // family member) also ends the waiting own session.
+    for (const name of [RETURN_COOKIE, FAMILY_RETURN_COOKIE]) {
+      const waiting = (request.headers.cookie || '').split(';').map(value => value.trim()).find(value => value.startsWith(name + '='));
+      if (waiting) store.logout(waiting.slice(name.length + 1));
+      response.clearCookie(name, { path: '/api' });
+    }
+    response.clearCookie('hfa_session', { path: '/api' }).sendStatus(204);
   });
   // Lets a visitor's browser ask whether it is signed in without an error response (no session details).
   app.get('/api/session/status', (request, response) => response.json({ signedIn: !!store.sessionDetails(cookieToken(request)) }));
-  app.get('/api/session', authenticated, (request, response) => response.json(config.requireMfa && !request.user.mfaEnabled && !request.impersonator
+  app.get('/api/session', authenticated, (request, response) => response.json(config.requireMfa && !request.user.mfaEnabled && !request.impersonator && !request.guardian
     ? mfaSetupPayload(request.user)
-    : { ...sessionPayload(request.user), ...(request.impersonator ? { impersonatedBy: { id: request.impersonator.id, name: request.impersonator.name } } : {}) }));
+    : { ...sessionPayload(request.user), ...(request.impersonator ? { impersonatedBy: { id: request.impersonator.id, name: request.impersonator.name } } : {}),
+      ...(request.guardian ? { actingGuardian: { id: request.guardian.id, name: request.guardian.name } } : {}) }));
   app.get('/api/notifications', authenticated, (request, response) => response.json({ notifications: store.notifications(request.user.id) }));
   app.post('/api/activities', authenticated, eventLimit, (request, response) => {
     const input = activity.parse(request.body);

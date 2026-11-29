@@ -422,6 +422,96 @@
     });
   }
 
+  // ───── Family accounts (guardians manage family members' care) ─────
+  Object.assign(T.en, {
+    fam_nav: 'My family', fam_title: 'My family', fam_intro: 'Add your children, an elderly parent or other relatives (up to {max}) and manage their care from your account: book consultations, keep their health records and follow their treatment. They are covered by your plan and need no phone or password of their own.',
+    fam_add: 'Add a family member', fam_name: 'Full name', fam_relationship: 'Relationship', fam_dob: 'Date of birth', fam_gender: 'Sex', fam_save: 'Add to my family', fam_added: '{name} was added to your family.',
+    fam_r_child: 'Child', fam_r_parent: 'Parent', fam_r_spouse: 'Spouse or partner', fam_r_sibling: 'Brother or sister', fam_r_grandparent: 'Grandparent', fam_r_other: 'Other relative',
+    fam_g_female: 'Female', fam_g_male: 'Male', fam_g_other: 'Other', fam_choose: 'Choose…', fam_none: 'No family members yet.', fam_age: '{n} years', fam_age_months: '{n} months',
+    fam_manage: 'Manage care', fam_remove: 'Remove', fam_remove_confirm: 'Remove {name} from your family? Their account closes; their health records are kept as the law requires.',
+    fam_profile_due: 'Health profile to complete', fam_full: 'Your family already has {max} members.',
+    fam_banner: 'You are managing care for {name} ({relationship}). Everything you do here is for them and is recorded under your name.', fam_return: 'Return to my account',
+    fam_switching: 'Opening {name}’s care…'
+  });
+  Object.assign(T.fr, {
+    fam_nav: 'Ma famille', fam_title: 'Ma famille', fam_intro: 'Ajoutez vos enfants, un parent âgé ou d’autres proches (jusqu’à {max}) et gérez leurs soins depuis votre compte : réservez des consultations, gardez leur dossier de santé et suivez leur traitement. Ils sont couverts par votre forfait et n’ont besoin ni de téléphone ni de mot de passe.',
+    fam_add: 'Ajouter un membre de la famille', fam_name: 'Nom complet', fam_relationship: 'Lien de parenté', fam_dob: 'Date de naissance', fam_gender: 'Sexe', fam_save: 'Ajouter à ma famille', fam_added: '{name} a été ajouté(e) à votre famille.',
+    fam_r_child: 'Enfant', fam_r_parent: 'Parent', fam_r_spouse: 'Conjoint(e)', fam_r_sibling: 'Frère ou sœur', fam_r_grandparent: 'Grand-parent', fam_r_other: 'Autre proche',
+    fam_g_female: 'Féminin', fam_g_male: 'Masculin', fam_g_other: 'Autre', fam_choose: 'Choisir…', fam_none: 'Aucun membre de la famille pour le moment.', fam_age: '{n} ans', fam_age_months: '{n} mois',
+    fam_manage: 'Gérer ses soins', fam_remove: 'Retirer', fam_remove_confirm: 'Retirer {name} de votre famille ? Son compte est fermé ; son dossier de santé est conservé comme la loi l’exige.',
+    fam_profile_due: 'Profil de santé à compléter', fam_full: 'Votre famille compte déjà {max} membres.',
+    fam_banner: 'Vous gérez les soins de {name} ({relationship}). Tout ce que vous faites ici est pour cette personne et est enregistré à votre nom.', fam_return: 'Revenir à mon compte',
+    fam_switching: 'Ouverture des soins de {name}…'
+  });
+  const RELATIONSHIPS = ['child', 'parent', 'spouse', 'sibling', 'grandparent', 'other'];
+  const ageOf = dob => { const birth = new Date(`${dob}T00:00:00Z`), now = new Date(); let months = (now.getUTCFullYear() - birth.getUTCFullYear()) * 12 + now.getUTCMonth() - birth.getUTCMonth() - (now.getUTCDate() < birth.getUTCDate() ? 1 : 0); return months < 24 ? tf('fam_age_months', { n: Math.max(months, 0) }) : tf('fam_age', { n: Math.floor(months / 12) }); };
+  async function renderFamily(pc, message = '') {
+    $('tbt').textContent = t('fam_title');
+    pc.innerHTML = `<div class="page"><div class="ph"><h2>${esc(t('fam_title'))}</h2><p>${esc(tf('fam_intro', { max: 4 }))}</p></div><div id="fam-msg" role="status">${message}</div><div class="card mb18" id="fam-list"><p class="mu sm">…</p></div><div class="card" id="fam-add"></div></div>`;
+    if (!online()) { $('fam-list').innerHTML = `<p class="mu sm">${esc(t('accounts_unavailable_body'))}</p>`; return; }
+    let data;
+    try { data = (await apiRequest('/api/v1/family')).data; } catch (error) { fail($('fam-list'), error); return; }
+    if (!$('fam-list')) return;
+    $('fam-list').innerHTML = data.members.length ? data.members.map(member => `<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--bd)">
+        <div class="av" style="width:38px;height:38px">${esc((member.name.match(/\b\p{L}/gu) || []).slice(0, 2).join('').toUpperCase())}</div>
+        <div style="flex:1;min-width:180px"><div class="bo">${esc(member.name)}</div><div class="mu sm">${esc(t('fam_r_' + member.relationship))} · ${esc(ageOf(member.dateOfBirth))} · <code class="code-chip">${esc(member.hfaId)}</code></div>
+          ${member.onboardingRequired ? `<span class="badge bwa" style="margin-top:4px">${esc(t('fam_profile_due'))}</span>` : ''}</div>
+        <button type="button" class="btn bp bsm" data-novalidate onclick="HFACarePlus.manageFamily('${esc(member.id)}','${esc(member.name).replace(/'/g, '&#39;')}')">${esc(t('fam_manage'))}</button>
+        <button type="button" class="btn bgh bsm" data-novalidate onclick="HFACarePlus.removeFamily('${esc(member.id)}','${esc(member.name).replace(/'/g, '&#39;')}')">${esc(t('fam_remove'))}</button></div>`).join('')
+      : `<p class="mu sm">${esc(t('fam_none'))}</p>`;
+    const today = new Date().toISOString().slice(0, 10);
+    $('fam-add').innerHTML = data.members.length >= data.max ? `<p class="mu sm">${esc(tf('fam_full', { max: data.max }))}</p>` : `<div class="ct mb12">${esc(t('fam_add'))}</div>
+      <div class="fg"><label class="fl" for="fam-name">${esc(t('fam_name'))}</label><input class="fc" id="fam-name" data-v="name" maxlength="120" required></div>
+      <div class="fr"><div class="fg"><label class="fl" for="fam-rel">${esc(t('fam_relationship'))}</label><select class="fc" id="fam-rel" required><option value="">${esc(t('fam_choose'))}</option>${RELATIONSHIPS.map(value => `<option value="${value}">${esc(t('fam_r_' + value))}</option>`).join('')}</select></div>
+        <div class="fg"><label class="fl" for="fam-dob">${esc(t('fam_dob'))}</label><input class="fc" id="fam-dob" type="date" max="${today}" min="1900-01-01" required></div></div>
+      <div class="fg"><label class="fl" for="fam-gender">${esc(t('fam_gender'))}</label><select class="fc" id="fam-gender" style="max-width:220px"><option value="">${esc(t('fam_choose'))}</option>${['female', 'male', 'other'].map(value => `<option value="${value}">${esc(t('fam_g_' + value))}</option>`).join('')}</select></div>
+      <div id="fam-add-msg"></div><button type="button" class="btn bp" id="fam-save">${esc(t('fam_save'))}</button>`;
+    $('fam-save')?.addEventListener('click', async () => {
+      const body = { name: $('fam-name').value.trim(), relationship: $('fam-rel').value, dateOfBirth: $('fam-dob').value, ...($('fam-gender').value ? { gender: $('fam-gender').value } : {}) };
+      if (!body.name || !body.relationship || !body.dateOfBirth) return;
+      try {
+        const member = (await apiRequest('/api/v1/family', 'POST', body)).data.member;
+        if (typeof log === 'function') log('ADD_FAMILY_MEMBER', 'Family');
+        renderFamily(pc, `<div class="alt ao mb18">${esc(tf('fam_added', { name: member.name }))}</div>`);
+      } catch (error) { fail($('fam-add-msg'), error); }
+    });
+  }
+  // Switch the whole app to a family member (or back), then reload their records.
+  async function switchTo(request) {
+    const data = await apiRequest(request.path, 'POST', {});
+    installBackendSession(data);
+    if (window.HFAClinicalSync?.restart) await window.HFAClinicalSync.restart().catch(() => {});
+    CP = 'dashboard'; goApp();
+  }
+  async function manageFamily(id, name) {
+    const msg = $('fam-msg'); if (msg) msg.innerHTML = `<div class="alt ai mb18">${esc(tf('fam_switching', { name }))}</div>`;
+    try { await switchTo({ path: `/api/v1/family/${encodeURIComponent(id)}/switch` }); } catch (error) { fail(msg, error); }
+  }
+  async function returnToGuardian() {
+    try { await switchTo({ path: '/api/v1/family/return' }); }
+    catch (error) { alert(error.message); window.HFA_GUARDIAN = null; doLogout(); }
+  }
+  async function removeFamily(id, name) {
+    if (!window.confirm(tf('fam_remove_confirm', { name }))) return;
+    try { await apiRequest(`/api/v1/family/${encodeURIComponent(id)}`, 'DELETE'); renderFamily($('pgc')); } catch (error) { fail($('fam-msg'), error); }
+  }
+  // While a guardian manages a family member: a banner on every page, and family management hidden.
+  const originalRenderPage = window.renderPage;
+  if (typeof originalRenderPage === 'function') window.renderPage = (...args) => {
+    const result = originalRenderPage(...args);
+    if (window.HFA_GUARDIAN && CU && !document.getElementById('fam-banner')) {
+      const host = $('pgc')?.querySelector('.page') || $('pgc');
+      host?.insertAdjacentHTML('afterbegin', `<div class="alt ai mb18" id="fam-banner" role="status" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1">👪 ${esc(tf('fam_banner', { name: CU.name, relationship: t('fam_r_' + (CU.relationship || 'other')) }))}</span><button type="button" class="btn bp bsm" data-novalidate onclick="HFACarePlus.returnToGuardian()">${esc(t('fam_return'))}</button></div>`);
+    }
+    return result;
+  };
+  const originalBuildSidebar = window.buildSidebar;
+  if (typeof originalBuildSidebar === 'function') window.buildSidebar = (...args) => {
+    const result = originalBuildSidebar(...args);
+    if (window.HFA_GUARDIAN || CU?.guardianId) document.getElementById('ni-my-family')?.remove();
+    return result;
+  };
+
   // Menus and pages
   const addNav = (role, item) => { const section = NAV[role]?.[0]; if (section && !section.items.some(entry => entry.id === item.id)) section.items.push(item); };
   addNav('patient', { id: 'my-readings', l: () => t('vr_nav'), i: 'heart' });
@@ -429,6 +519,9 @@
   addNav('nurse', { id: 'home-readings', l: () => t('vr_staff_nav'), i: 'heart' });
   addNav('patient', { id: 'med-reminders', l: () => t('mr_nav'), i: 'clip' });
   addNav('patient', { id: 'my-payments', l: () => t('pay_nav'), i: 'file' });
+  addNav('patient', { id: 'my-family', l: () => t('fam_nav'), i: 'user' });
+  PAGES['my-family'] = ['patient'];
+  PAGE_RENDERERS['my-family'] = pc => renderFamily(pc);
   PAGES['my-payments'] = ['patient'];
   PAGE_RENDERERS['my-payments'] = pc => renderPayments(pc);
   PAGES['med-reminders'] = ['patient'];
@@ -438,5 +531,5 @@
   PAGE_RENDERERS['my-readings'] = pc => renderMyReadings(pc);
   PAGE_RENDERERS['home-readings'] = renderStaffReadings;
 
-  window.HFACarePlus = { handles, renderPage, paintSlots, showReadings, markTaken, allowAlerts, checkDoses, showReceipt };
+  window.HFACarePlus = { handles, renderPage, paintSlots, showReadings, markTaken, allowAlerts, checkDoses, showReceipt, manageFamily, returnToGuardian, removeFamily };
 })();

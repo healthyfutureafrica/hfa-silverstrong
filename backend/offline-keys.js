@@ -28,6 +28,7 @@ function installOfflineKeyRoutes(app, store, authenticated, admin) {
 
   app.get('/api/v1/me/offline-key', authenticated, (request, response) => {
     if (request.impersonator) return response.status(403).json({ error: 'Only the account holder can unlock their offline copy' });
+    if (request.guardian) return response.status(403).json({ error: 'A family member’s records are not kept offline on the guardian’s device' });
     if (request.user.role === 'admin') return response.status(403).json({ error: 'Administrator data is never kept offline on a device' });
     let row = store.db.prepare('SELECT offline_key FROM users WHERE id=?').get(request.user.id);
     if (!row?.offline_key) {
