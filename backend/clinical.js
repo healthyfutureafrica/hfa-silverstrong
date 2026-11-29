@@ -235,7 +235,9 @@ function installClinicalRoutes(app, config, store, authenticated) {
     // What the record says must make sense (dates, people in the right roles, nothing empty by mistake).
     const mistake = contentProblem(store, collection, data, previous ? open(previous) : null)
       // A home visit must fit the nurse's current weekly timetable (required lazily: nurse-workforce uses this module).
-      || (collection === 'homeVisits' ? require('./nurse-workforce').visitScheduleProblem(store, data, previous ? open(previous) : null) : null);
+      || (collection === 'homeVisits' ? require('./nurse-workforce').visitScheduleProblem(store, data, previous ? open(previous) : null) : null)
+      // A consultation must fit the doctor's published hours and not overlap another booking.
+      || (collection === 'appointments' ? require('./doctor-availability').appointmentSlotProblem(config, store, data, previous ? open(previous) : null, request.params.id) : null);
     if (mistake) return response.status(400).json({ error: mistake });
     const version = (existing?.version || 0) + 1, people = JSON.stringify(peopleOf(collection, data));
     const sealed = seal(config, context(collection, request.params.id), Buffer.from(JSON.stringify(data)));

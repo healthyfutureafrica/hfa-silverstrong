@@ -20,6 +20,7 @@ const { aiConfigured } = require('./triage-ai');
 const { WhatsAppTriage } = require('./whatsapp-triage');
 const { installAiAssistRoutes } = require('./ai-assist');
 const { installClinicalRoutes } = require('./clinical');
+const { installDoctorAvailabilityRoutes } = require('./doctor-availability');
 const { Payments, installPaymentRoutes, installPaymentWebhook, mtnConfig, SUBSCRIPTION_XAF } = require('./payments');
 const { installCallRoutes } = require('./calls');
 const { installAccountRecovery } = require('./account-recovery');
@@ -207,6 +208,7 @@ function createApp(config, store, provider) {
   installTriageRoutes(app,config,store,authenticated);
   installAiAssistRoutes(app,config,store,authenticated);
   installClinicalRoutes(app,config,store,authenticated);
+  installDoctorAvailabilityRoutes(app,config,store,authenticated);
   installPaymentRoutes(app,config,store,authenticated,payments);
   installCallRoutes(app,config,store,authenticated);
   // Only failed attempts count, so switching between valid accounts is not blocked but guessing is.

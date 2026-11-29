@@ -3871,6 +3871,7 @@ function renderPage(page) {
   if (page==='hospital-patients' && ['doctor','nurse'].includes(r) && typeof HFAFacilities!=='undefined') return HFAFacilities.renderHospitalPatients(pc);
   if (page==='facilities' && r==='admin' && typeof HFAFacilities!=='undefined') return HFAFacilities.renderRegister(pc);
   if (typeof HFANurses!=='undefined' && HFANurses.handles(page, r)) return HFANurses.renderPage(page, pc);
+  if (typeof HFACarePlus!=='undefined' && HFACarePlus.handles(page, r)) return HFACarePlus.renderPage(page, pc);
   if (typeof HFADispatch!=='undefined' && HFADispatch.handles(page, r)) return HFADispatch.renderPage(page, pc);
   if (typeof HFACareTools!=='undefined' && HFACareTools.handles(page, r)) return HFACareTools.renderPage(page, pc);
   if (typeof HFAEarnings!=='undefined' && HFAEarnings.handles(page, r)) return HFAEarnings.renderPage(page, pc);
@@ -5770,8 +5771,11 @@ function showBookApt(serviceCode='PC-VIRTUAL', triageCaseId=null) {
         <button id="bk-in" class="btn ${remoteAvailable?'bs':'bp'}" style="flex:1" onclick="setAptMode('in_person')">${t('i_in_person')}</button>
       </div>
     </div>
+    <div id="bk-slots"></div>
+    <div id="bk-manual">
     <div class="fr"><div class="fg"><label class="fl" for="bk-d">${t('preferred_date')}</label><input type="date" class="fc" id="bk-d" data-v="future-date" required></div><div class="fg"><label class="fl" for="bk-t2">${t('preferred_time')}</label><input type="time" class="fc" id="bk-t2" data-v="time" data-date="bk-d" required></div></div>
     <div class="fg"><label class="fl" for="bk-duration">${t('consultation_duration')}</label><select class="fc" id="bk-duration" required>${consultationDurationOptions()}</select></div>
+    </div>
     <div class="fg"><label class="fl">${t('reason_lbl')}</label><textarea class="fc" id="bk-n" maxlength="2000" placeholder="${t('reason_ph')}"></textarea></div>
     <div id="bk-error" class="mu sm" role="alert"></div>
     <div class="mf"><button class="btn bs" onclick="closeMo()">${t('cancel')}</button><button class="btn bp" onclick="saveBooking()" ${docs.length||myDoc?'':'disabled'}>${t('confirm_booking')}</button></div>`);
@@ -5781,6 +5785,8 @@ function bkRenderDocFee() {
   const box=$('bk-doc-fee'); if(!box) return;
   const doc=G(BOOKDOC);
   box.innerHTML = doc&&doc.consultationFee?`<div style="margin-top:8px;font-size:.83rem"><strong>${t('consultation_fee')}:</strong> ${money(doc.consultationFee)} <span class="mu sm">(${t('payable_via_portal')})</span></div>`:'';
+  // Doctors who publish consulting hours are booked from their free slots.
+  if (typeof HFACarePlus!=='undefined') HFACarePlus.paintSlots(BOOKDOC);
 }
 function setAptMode(m) {
   APTMODE=m;
@@ -6018,6 +6024,7 @@ window.addEventListener('load',()=>{
 <script src="ai-centre.js"></script>
 <script src="nurse-workforce.js"></script>
 <script src="earnings.js"></script>
+<script src="care-plus.js"></script>
 <script src="validation.js"></script>
 <script src="offline.js"></script>
 </body>
