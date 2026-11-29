@@ -82,6 +82,22 @@ function contentProblem(store, collection, data, existing) {
       return mustBe('ownerId', ['doctor', 'nurse'], 'doctor or nurse') || (!meaningful(data.title, 3) ? 'title: name the care plan' : null)
         || (Array.isArray(data.goals) && data.goals.some(goal => !(Number(goal?.progress) >= 0 && Number(goal?.progress) <= 100)) ? 'goals: progress must be between 0 and 100' : null)
         || optionalDate('nextReview');
+    case 'vitalReadings': {
+      const measures = { systolic: [50, 260], diastolic: [30, 160], pulse: [20, 250], temperatureC: [30, 45], spo2: [50, 100], glucoseMmol: [1, 40], weightKg: [0.5, 400] };
+      const present = Object.keys(measures).filter(key => data[key] !== undefined && data[key] !== null && data[key] !== '');
+      if (!present.length) return 'Enter at least one reading (blood pressure, pulse, temperature, oxygen, glucose or weight)';
+      for (const key of present) {
+        const [low, high] = measures[key], value = Number(data[key]);
+        if (!Number.isFinite(value) || value < low || value > high) return `${key}: enter a value between ${low} and ${high}`;
+      }
+      if ((data.systolic === undefined) !== (data.diastolic === undefined)) return 'diastolic: enter both blood pressure numbers (for example 120 / 80)';
+      if (data.systolic !== undefined && Number(data.systolic) <= Number(data.diastolic)) return 'systolic: the first blood pressure number must be higher than the second';
+      const taken = Date.parse(data.takenAt);
+      if (!Number.isFinite(taken)) return 'takenAt: enter when the reading was taken';
+      if (taken > Date.now() + 10 * 60000) return 'takenAt: the reading cannot be in the future';
+      if (taken < Date.now() - 365 * DAY) return 'takenAt: the reading is more than a year old';
+      return null;
+    }
     default:
       return null;
   }

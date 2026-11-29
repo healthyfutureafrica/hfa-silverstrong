@@ -33,9 +33,10 @@
   if (NAV.doctor?.[0] && !NAV.doctor[0].items.some(item => item.id === 'doctor-hours')) NAV.doctor[0].items.push({ id: 'doctor-hours', l: () => t('dh_nav'), i: 'cal' });
   const PAGES = { 'doctor-hours': ['doctor'] };
   const handles = (page, role) => !!PAGES[page]?.includes(role);
+  const PAGE_RENDERERS = { 'doctor-hours': pc => renderHours(pc) };
   function renderPage(page, pc) {
     if (!online()) { pc.innerHTML = `<div class="page"><div class="card"><p class="mu">${esc(t('accounts_unavailable_body'))}</p></div></div>`; return; }
-    ({ 'doctor-hours': renderHours })[page](pc);
+    PAGE_RENDERERS[page](pc);
   }
 
   // ───── Doctors: weekly consulting hours ─────
@@ -112,5 +113,162 @@
     } catch (error) { if (request === slotRequest) { box.innerHTML = ''; showManual(true); } }
   }
 
-  window.HFACarePlus = { handles, renderPage, paintSlots };
+  // ───── Home readings (patients record; their care team follows) ─────
+  Object.assign(T.en, {
+    vr_nav: 'My home readings', vr_staff_nav: 'Home readings', vr_title: 'Home readings',
+    vr_intro: 'Record blood pressure, pulse, temperature, oxygen, blood sugar or weight taken at home. Your doctor and nurse see every reading, and dangerous values alert them at once.',
+    vr_add: 'Add a reading', vr_when: 'When was it taken?', vr_bp: 'Blood pressure (mmHg)', vr_sys: 'Top number', vr_dia: 'Bottom number', vr_pulse: 'Pulse (beats/min)',
+    vr_temp: 'Temperature (°C)', vr_spo2: 'Oxygen (SpO₂ %)', vr_glucose: 'Blood sugar (mmol/L)', vr_glucose_hint: 'If your meter shows mg/dL, divide by 18 (e.g. 108 mg/dL = 6.0 mmol/L).',
+    vr_weight: 'Weight (kg)', vr_save: 'Save reading', vr_saved: 'Reading saved and shared with your care team.', vr_need_one: 'Enter at least one value.',
+    vr_danger: 'Some values are in the danger range: {signs}. Your care team has been alerted. If you feel very unwell, press SOS or call the emergency number now.',
+    vr_none: 'No readings yet.', vr_history: 'All readings', vr_trends: 'Trends', vr_need_two: 'Trends appear after two readings.',
+    vr_systolic: 'Top (systolic)', vr_diastolic: 'Bottom (diastolic)', vr_alert: 'Danger range', vr_patient: 'Patient', vr_latest: 'Latest reading', vr_view: 'View readings',
+    vr_staff_intro: 'Home readings from your patients. Patients with a danger reading in the last 7 days come first.', vr_staff_none: 'None of your patients has recorded a home reading yet.',
+    vr_recent_danger: 'Danger reading in the last 7 days'
+  });
+  Object.assign(T.fr, {
+    vr_nav: 'Mes mesures à domicile', vr_staff_nav: 'Mesures à domicile', vr_title: 'Mesures à domicile',
+    vr_intro: 'Enregistrez la tension, le pouls, la température, l’oxygène, la glycémie ou le poids mesurés à domicile. Votre médecin et votre infirmier(e) voient chaque mesure, et les valeurs dangereuses les alertent aussitôt.',
+    vr_add: 'Ajouter une mesure', vr_when: 'Quand a-t-elle été prise ?', vr_bp: 'Tension artérielle (mmHg)', vr_sys: 'Chiffre du haut', vr_dia: 'Chiffre du bas', vr_pulse: 'Pouls (battements/min)',
+    vr_temp: 'Température (°C)', vr_spo2: 'Oxygène (SpO₂ %)', vr_glucose: 'Glycémie (mmol/L)', vr_glucose_hint: 'Si votre lecteur affiche des mg/dL, divisez par 18 (ex. 108 mg/dL = 6,0 mmol/L).',
+    vr_weight: 'Poids (kg)', vr_save: 'Enregistrer la mesure', vr_saved: 'Mesure enregistrée et partagée avec votre équipe de soins.', vr_need_one: 'Saisissez au moins une valeur.',
+    vr_danger: 'Certaines valeurs sont dans la zone de danger : {signs}. Votre équipe de soins a été alertée. Si vous vous sentez très mal, appuyez sur SOS ou appelez le numéro d’urgence maintenant.',
+    vr_none: 'Aucune mesure pour le moment.', vr_history: 'Toutes les mesures', vr_trends: 'Évolution', vr_need_two: 'L’évolution s’affiche après deux mesures.',
+    vr_systolic: 'Haut (systolique)', vr_diastolic: 'Bas (diastolique)', vr_alert: 'Zone de danger', vr_patient: 'Patient', vr_latest: 'Dernière mesure', vr_view: 'Voir les mesures',
+    vr_staff_intro: 'Mesures à domicile de vos patients. Les patients avec une mesure dangereuse ces 7 derniers jours apparaissent en premier.', vr_staff_none: 'Aucun de vos patients n’a encore enregistré de mesure à domicile.',
+    vr_recent_danger: 'Mesure dangereuse ces 7 derniers jours'
+  });
+  // Same thresholds as the server (backend/vital-alerts.js), so advice shows at once, before the sync.
+  const DANGER_RULES = [
+    [v => v.systolic >= 180 || v.diastolic >= 120, { en: 'very high blood pressure', fr: 'tension très élevée' }],
+    [v => v.systolic < 90, { en: 'low blood pressure', fr: 'tension basse' }],
+    [v => v.pulse > 130 || v.pulse < 40, { en: 'pulse outside the safe range', fr: 'pouls hors de la zone sûre' }],
+    [v => v.temperatureC >= 39.5, { en: 'high fever', fr: 'forte fièvre' }],
+    [v => v.temperatureC < 35, { en: 'low body temperature', fr: 'température basse' }],
+    [v => v.spo2 !== undefined && v.spo2 < 92, { en: 'low oxygen', fr: 'oxygène bas' }],
+    [v => v.glucoseMmol !== undefined && (v.glucoseMmol < 3 || v.glucoseMmol > 20), { en: 'blood sugar dangerously low or high', fr: 'glycémie dangereusement basse ou élevée' }]
+  ];
+  const dangersOf = v => DANGER_RULES.filter(([test]) => { try { return !!test(v); } catch { return false; } }).map(([, label]) => label[LANG] || label.en);
+  const FIELDS = [['systolic', 'vr-sys'], ['diastolic', 'vr-dia'], ['pulse', 'vr-pulse'], ['temperatureC', 'vr-temp'], ['spo2', 'vr-spo2'], ['glucoseMmol', 'vr-glu'], ['weightKg', 'vr-wt']];
+  const readingsOf = patientId => (DB.vitalReadings || []).filter(item => item.patientId === patientId).sort((a, b) => String(b.takenAt).localeCompare(String(a.takenAt)));
+  // Readings are stored in UTC; show them in the device's local time, as they were entered.
+  const localIso = value => { const d = new Date(value); return Number.isNaN(d.getTime()) ? String(value || '') : new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString(); };
+  const when = value => localIso(value).replace('T', ' ').slice(0, 16);
+  const isDanger = item => (Array.isArray(item.dangers) ? item.dangers.length : dangersOf(item).length) > 0;
+  const summary = item => [item.systolic !== undefined ? `${item.systolic}/${item.diastolic} mmHg` : '', item.pulse !== undefined ? `${item.pulse} /min` : '', item.temperatureC !== undefined ? `${item.temperatureC} °C` : '', item.spo2 !== undefined ? `SpO₂ ${item.spo2}%` : '', item.glucoseMmol !== undefined ? `${item.glucoseMmol} mmol/L` : '', item.weightKg !== undefined ? `${item.weightKg} kg` : ''].filter(Boolean).join(' · ');
+
+  // Line charts: one measure per chart (one axis), thin 2 px lines, 8 px markers with a surface ring, light grid,
+  // a legend and end labels for two series, native hover titles, and the full table below as the text view.
+  if (!document.getElementById('vr-style')) document.head.insertAdjacentHTML('beforeend', `<style id="vr-style">
+    .vr-chart{--vr-s1:#257de0;--vr-s2:#f47230;--vr-grid:#e5e7eb;--vr-surface:var(--sf,#fff)}
+    :root[data-theme="dark"] .vr-chart{--vr-s1:#338ced;--vr-s2:#e76624;--vr-grid:#374151}
+    .vr-chart svg{width:100%;height:auto;display:block;overflow:visible}
+    .vr-chart text{fill:var(--t3,#666);font-size:11px;font-family:inherit}
+    .vr-chart .vr-end{fill:var(--t1,#191919);font-size:11px;font-weight:600}
+    .vr-legend{display:flex;gap:14px;font-size:.78rem;color:var(--t2);margin:2px 0 4px}
+    .vr-key{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:6px;border-radius:2px}
+    .vr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+  </style>`);
+  function lineChart(title, unit, points, series) {
+    // points: oldest first [{ at, values:{key:number} }]; series: [{ key, label, color }]
+    const W = 320, H = 150, L = 34, R = series.length > 1 ? 44 : 14, TOP = 10, B = 24;
+    const all = points.flatMap(point => series.map(s => point.values[s.key]).filter(value => value !== undefined));
+    let low = Math.min(...all), high = Math.max(...all);
+    if (low === high) { low -= 1; high += 1; }
+    const pad = (high - low) * 0.15; low -= pad; high += pad;
+    const x = index => L + (points.length === 1 ? (W - L - R) / 2 : index * (W - L - R) / (points.length - 1));
+    const y = value => TOP + (high - value) * (H - TOP - B) / (high - low);
+    const precision = high - low > 20 ? 1 : 10; // whole numbers for blood pressure and pulse, one decimal otherwise
+    const ticks = [low + pad, (low + high) / 2, high - pad].map(value => Math.round(value * precision) / precision);
+    const grid = ticks.map(value => `<line x1="${L}" x2="${W - R}" y1="${y(value)}" y2="${y(value)}" stroke="var(--vr-grid)" stroke-width="1"/><text x="${L - 6}" y="${y(value) + 4}" text-anchor="end">${value}</text>`).join('');
+    const dates = [0, points.length - 1].filter((value, index, list) => list.indexOf(value) === index).map(index => `<text x="${x(index)}" y="${H - 6}" text-anchor="${index ? 'end' : 'start'}">${esc(localIso(points[index].at).slice(5, 10))}</text>`).join('');
+    const lines = series.map(s => {
+      const pts = points.map((point, index) => point.values[s.key] === undefined ? null : [x(index), y(point.values[s.key]), point]).filter(Boolean);
+      if (!pts.length) return '';
+      const last = pts.at(-1);
+      return `<polyline fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(([px, py]) => `${px},${py}`).join(' ')}"/>
+        ${pts.map(([px, py, point]) => `<g><title>${esc(`${s.label}: ${point.values[s.key]} ${unit} — ${when(point.at)}`)}</title><circle cx="${px}" cy="${py}" r="9" fill="transparent"/><circle cx="${px}" cy="${py}" r="4" fill="${s.color}" stroke="var(--vr-surface)" stroke-width="2"/></g>`).join('')}
+        ${series.length > 1 ? `<text class="vr-end" x="${last[0] + 8}" y="${last[1] + 4}">${esc(last[2].values[s.key])}</text>` : ''}`;
+    }).join('');
+    return `<div class="card vr-chart"><div class="ct" style="font-size:.88rem">${esc(title)}</div>
+      ${series.length > 1 ? `<div class="vr-legend">${series.map(s => `<span><span class="vr-key" style="background:${s.color}"></span>${esc(s.label)}</span>`).join('')}</div>` : ''}
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">${grid}${dates}${lines}</svg></div>`;
+  }
+  function charts(readings) {
+    const oldest = [...readings].reverse();
+    const of = keys => oldest.filter(item => keys.some(key => item[key] !== undefined)).map(item => ({ at: item.takenAt, values: Object.fromEntries(keys.filter(key => item[key] !== undefined).map(key => [key, Number(item[key])])) }));
+    const parts = [];
+    const bp = of(['systolic', 'diastolic']);
+    if (bp.length >= 2) parts.push(lineChart(t('vr_bp'), 'mmHg', bp, [{ key: 'systolic', label: t('vr_systolic'), color: 'var(--vr-s1)' }, { key: 'diastolic', label: t('vr_diastolic'), color: 'var(--vr-s2)' }]));
+    for (const [key, label, unit] of [['glucoseMmol', 'vr_glucose', 'mmol/L'], ['weightKg', 'vr_weight', 'kg'], ['pulse', 'vr_pulse', '/min'], ['spo2', 'vr_spo2', '%'], ['temperatureC', 'vr_temp', '°C']]) {
+      const series = of([key]);
+      if (series.length >= 2) parts.push(lineChart(t(label), unit, series, [{ key, label: t(label), color: 'var(--vr-s1)' }]));
+    }
+    return parts.length ? `<div class="vr-grid">${parts.join('')}</div>` : `<p class="mu sm">${esc(t('vr_need_two'))}</p>`;
+  }
+  const historyTable = readings => readings.length ? `<div class="tw"><table><thead><tr><th>${esc(t('activity_when'))}</th><th>${esc(t('vr_title'))}</th><th></th></tr></thead><tbody>${readings.map(item => `<tr>
+      <td class="mu sm" style="white-space:nowrap">${esc(when(item.takenAt))}</td><td class="sm">${esc(summary(item))}</td>
+      <td>${isDanger(item) ? `<span class="badge bda">⚠ ${esc(t('vr_alert'))}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : `<p class="mu sm">${esc(t('vr_none'))}</p>`;
+
+  function renderMyReadings(pc, message = '') {
+    $('tbt').textContent = t('vr_title');
+    const readings = readingsOf(CU.id);
+    const local = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    const num = (id, label, attrs) => `<div class="fg"><label class="fl" for="${id}">${esc(label)}</label><input class="fc" id="${id}" type="number" inputmode="decimal" ${attrs}></div>`;
+    pc.innerHTML = `<div class="page"><div class="ph"><h2>${esc(t('vr_title'))}</h2><p>${esc(t('vr_intro'))}</p></div>
+      <div class="card mb18"><div class="ct mb12">${esc(t('vr_add'))}</div>
+        <div class="fg"><label class="fl" for="vr-at">${esc(t('vr_when'))}</label><input class="fc" id="vr-at" type="datetime-local" value="${local}" max="${local}" style="max-width:260px"></div>
+        <div class="fl">${esc(t('vr_bp'))}</div>
+        <div class="fr">${num('vr-sys', t('vr_sys'), 'min="50" max="260" step="1" placeholder="120"')}${num('vr-dia', t('vr_dia'), 'min="30" max="160" step="1" placeholder="80"')}</div>
+        <div class="fr">${num('vr-pulse', t('vr_pulse'), 'min="20" max="250" step="1"')}${num('vr-temp', t('vr_temp'), 'min="30" max="45" step="0.1"')}</div>
+        <div class="fr">${num('vr-spo2', t('vr_spo2'), 'min="50" max="100" step="1"')}${num('vr-wt', t('vr_weight'), 'min="0.5" max="400" step="0.1"')}</div>
+        ${num('vr-glu', t('vr_glucose'), 'min="1" max="40" step="0.1"')}<p class="mu sm" style="margin-top:-6px">${esc(t('vr_glucose_hint'))}</p>
+        <div id="vr-msg" role="status">${message}</div>
+        <button type="button" class="btn bp" id="vr-save">${esc(t('vr_save'))}</button></div>
+      <div class="card mb18"><div class="ct mb12">${esc(t('vr_trends'))}</div>${charts(readings)}</div>
+      <div class="card"><div class="ct mb12">${esc(t('vr_history'))}</div>${historyTable(readings)}</div></div>`;
+    $('vr-save').addEventListener('click', () => {
+      const values = {};
+      for (const [key, id] of FIELDS) { const raw = $(id).value.trim().replace(',', '.'); if (raw !== '') values[key] = Number(raw); }
+      if (!Object.keys(values).length) { $('vr-msg').innerHTML = `<div class="alt ae">${esc(t('vr_need_one'))}</div>`; return; }
+      const takenAt = $('vr-at').value ? new Date($('vr-at').value).toISOString() : new Date().toISOString();
+      const record = { id: `vr${Date.now()}${Math.random().toString(36).slice(2, 6)}`, patientId: CU.id, takenAt, ...values };
+      (DB.vitalReadings = DB.vitalReadings || []).unshift(record);
+      if (typeof log === 'function') log('ADD_HOME_READING', 'Medical Records');
+      const signs = dangersOf(values);
+      renderMyReadings(pc, signs.length ? `<div class="alt ae" role="alert">⚠ ${esc(tf('vr_danger', { signs: signs.join(', ') }))}</div>` : `<div class="alt ao">${esc(t('vr_saved'))}</div>`);
+    });
+  }
+
+  function renderStaffReadings(pc) {
+    $('tbt').textContent = t('vr_staff_nav');
+    const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();
+    const byPatient = new Map();
+    for (const item of DB.vitalReadings || []) { if (!byPatient.has(item.patientId)) byPatient.set(item.patientId, []); byPatient.get(item.patientId).push(item); }
+    const rows = [...byPatient.entries()].map(([id, list]) => { list.sort((a, b) => String(b.takenAt).localeCompare(String(a.takenAt))); return { id, patient: G(id), list, recentDanger: list.some(item => item.takenAt >= weekAgo && isDanger(item)) }; })
+      .sort((a, b) => (b.recentDanger - a.recentDanger) || String(b.list[0].takenAt).localeCompare(String(a.list[0].takenAt)));
+    pc.innerHTML = `<div class="page"><div class="ph"><h2>${esc(t('vr_staff_nav'))}</h2><p>${esc(t('vr_staff_intro'))}</p></div>
+      <div class="card">${rows.length ? `<div class="tw"><table><thead><tr><th>${esc(t('vr_patient'))}</th><th>${esc(t('vr_latest'))}</th><th></th><th></th></tr></thead><tbody>${rows.map(row => `<tr>
+        <td><div class="bo sm">${esc(row.patient?.name || '—')}</div><code class="code-chip">${esc(row.patient?.hfaId || '')}</code></td>
+        <td class="sm">${esc(summary(row.list[0]))}<div class="mu sm">${esc(when(row.list[0].takenAt))}</div></td>
+        <td>${row.recentDanger ? `<span class="badge bda">⚠ ${esc(t('vr_recent_danger'))}</span>` : ''}</td>
+        <td><button type="button" class="btn bs bsm" data-novalidate onclick="HFACarePlus.showReadings('${esc(row.id)}')">${esc(t('vr_view'))}</button></td></tr>`).join('')}</tbody></table></div>` : `<p class="mu sm">${esc(t('vr_staff_none'))}</p>`}</div></div>`;
+  }
+  function showReadings(patientId) {
+    const readings = readingsOf(patientId), patient = G(patientId);
+    openMo(`<div class="mh"><div class="mt2">${esc(t('vr_title'))} — ${esc(patient?.name || '')}</div><button class="mc" onclick="closeMo()">${IC.x}</button></div>${charts(readings)}<div class="mt18">${historyTable(readings)}</div>`);
+    $('mbox').classList.add('mo-wide');
+  }
+
+  // Menus and pages
+  const addNav = (role, item) => { const section = NAV[role]?.[0]; if (section && !section.items.some(entry => entry.id === item.id)) section.items.push(item); };
+  addNav('patient', { id: 'my-readings', l: () => t('vr_nav'), i: 'heart' });
+  addNav('doctor', { id: 'home-readings', l: () => t('vr_staff_nav'), i: 'heart' });
+  addNav('nurse', { id: 'home-readings', l: () => t('vr_staff_nav'), i: 'heart' });
+  PAGES['my-readings'] = ['patient'];
+  PAGES['home-readings'] = ['doctor', 'nurse'];
+  PAGE_RENDERERS['my-readings'] = pc => renderMyReadings(pc);
+  PAGE_RENDERERS['home-readings'] = renderStaffReadings;
+
+  window.HFACarePlus = { handles, renderPage, paintSlots, showReadings };
 })();

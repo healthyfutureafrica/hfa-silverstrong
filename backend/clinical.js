@@ -15,6 +15,9 @@ const { filesConfigured } = require('./files');
 const { seal, unseal } = require('./records');
 const { contentProblem } = require('./clinical-rules');
 const { ensureTriageTable } = require('./triage');
+const { vitalDangers } = require('./vital-alerts');
+const { randomUUID } = require('node:crypto');
+const VITAL_FIELDS = ['systolic', 'diastolic', 'pulse', 'temperatureC', 'spo2', 'glucoseMmol', 'weightKg'];
 
 const MAX_RECORD = 6 * 1024 * 1024; // documents and lab results carry their file (5 MB max) as a data URL
 const id = z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/);
@@ -50,7 +53,10 @@ const COLLECTIONS = {
   labOrders: { patient: 'patientId', people: ['doctorId', 'labTechId'], author: 'doctorId', authorRole: 'doctor',
     schema: z.object({ patientId: userId, doctorId: userId, labTechId: userId, testType: z.string().max(200) }).passthrough() },
   carePlans: { patient: 'patientId', people: ['ownerId'], author: 'ownerId', clinicianOnly: true,
-    schema: z.object({ patientId: userId, ownerId: userId, title: z.string().max(200), status: z.string().max(40) }).passthrough() }
+    schema: z.object({ patientId: userId, ownerId: userId, title: z.string().max(200), status: z.string().max(40) }).passthrough() },
+  // Readings a patient takes at home (blood pressure, glucose, weight…), shared with their care team.
+  vitalReadings: { patient: 'patientId', people: ['patientId'], author: 'patientId', immutable: true,
+    schema: z.object({ patientId: userId, takenAt: z.string().max(40) }).passthrough() }
 };
 
 // Free text the screens escape before display (see hx() in index.html): any characters are kept.
@@ -239,6 +245,11 @@ function installClinicalRoutes(app, config, store, authenticated) {
       // A consultation must fit the doctor's published hours and not overlap another booking.
       || (collection === 'appointments' ? require('./doctor-availability').appointmentSlotProblem(config, store, data, previous ? open(previous) : null, request.params.id) : null);
     if (mistake) return response.status(400).json({ error: mistake });
+    // Home readings: the server decides which values are dangerous (same thresholds as nurses' visit vitals).
+    if (collection === 'vitalReadings') {
+      const numbers = Object.fromEntries(VITAL_FIELDS.filter(key => data[key] !== undefined && data[key] !== null && data[key] !== '').map(key => [key, Number(data[key])]));
+      data = { ...data, ...numbers, dangers: vitalDangers(numbers) };
+    }
     const version = (existing?.version || 0) + 1, people = JSON.stringify(peopleOf(collection, data));
     const sealed = seal(config, context(collection, request.params.id), Buffer.from(JSON.stringify(data)));
     if (existing) store.db.prepare('UPDATE clinical_records SET patient_id=?,people=?,version=?,nonce=?,encrypted=?,tag=?,updated_at=?,updated_by=? WHERE collection=? AND id=?')
@@ -256,6 +267,13 @@ function installClinicalRoutes(app, config, store, authenticated) {
         store.db.prepare('UPDATE clinical_records SET version=?,nonce=?,encrypted=?,tag=?,updated_at=?,updated_by=? WHERE collection=? AND id=?')
           .run(orderRow.version + 1, sealedOrder.nonce, sealedOrder.encrypted, sealedOrder.tag, now, actor.id, 'labOrders', orderRow.id);
       }
+    }
+    // A dangerous home reading alerts the patient's doctor and nurse at once (the message carries no values).
+    if (!existing && collection === 'vitalReadings' && data.dangers.length) {
+      const patient = store.user(data.patientId);
+      for (const clinicianId of [...new Set([patient?.assignedDoctor, patient?.assignedNurse].filter(Boolean))])
+        store.db.prepare('INSERT INTO notifications VALUES (?,?,?,?,?)').run(randomUUID(), clinicianId, `HFA SilverStrong: urgent — ${patient?.name || 'a patient'} recorded a home reading in the danger range. Open Home readings and contact them today.`, 'Urgent Care', now);
+      store.audit(actor.id, 'HOME_READING_DANGER', { targetId: data.patientId, details: { id: request.params.id, signs: data.dangers.length }, ip: request.ip });
     }
     const row = store.db.prepare('SELECT * FROM clinical_records WHERE collection=? AND id=?').get(collection, request.params.id);
     response.status(existing ? 200 : 201).json({ success: true, data: view(actor, row, data), message: 'Saved', timestamp: now });
