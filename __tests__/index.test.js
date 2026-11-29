@@ -1348,6 +1348,18 @@ describe('index.html sanity checks', () => {
     expect(content).toContain("const HFA_CONTACT_EMAIL = 'healthyfutureafrica@gmail.com';");
   });
 
+  test('app activity is saved on the server and administrators see every registration with its history', () => {
+    const logger = content.slice(content.indexOf('const log = (action, resource'), content.indexOf('const auditActionLabel'));
+    expect(logger).toContain("apiRequest('/api/v1/activity-log','POST',body)");
+    expect(logger).toContain('SERVER_LOGGED_ACTIONS.has(action)');
+    expect(content).toContain("{id:'registrations',l:()=>t('registrations_nav'),i:'user'}");
+    expect(content).toContain("else if (page==='registrations') renderRegistrations(pc);");
+    expect(content).toContain("apiRequest('/api/v1/admin/accounts')");
+    expect(content).toContain('apiRequest(`/api/v1/admin/audit?userId=${encodeURIComponent(userId)}&limit=1000`)');
+    expect(content).toContain(`onclick="showUserActivity('\${u.id}')"`);
+    expect(content).not.toContain('DB.auditLogs.slice(0,10)');
+  });
+
   test('the Contact page has an About HFA Platform button that reveals the platform summary', () => {
     expect(content).toContain('onclick="toggleAboutHfa()" id="contact-about" aria-expanded="false" aria-controls="about-hfa">About HFA Platform</button>');
     expect(content).toContain('<section id="about-hfa" class="about-hfa hid"');

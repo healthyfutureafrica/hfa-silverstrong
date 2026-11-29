@@ -149,6 +149,7 @@ tbody tr:hover{background:#fcfdfe}
 
 .ov{position:fixed;inset:0;background:rgba(17,24,39,.55);z-index:500;display:flex;align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(3px)}
 .mo{background:var(--sf);border-radius:var(--rl);width:100%;max-width:520px;max-height:90vh;overflow-y:auto;padding:28px;box-shadow:var(--shl)}
+.mo.mo-wide{max-width:980px}
 .mh{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}
 .mt2{font-family:var(--fd);font-size:1.2rem;color:var(--t1)}
 .mc{background:none;border:none;cursor:pointer;color:var(--t3);padding:3px;border-radius:4px;display:flex}
@@ -1603,6 +1604,17 @@ const T = {
     demo_passwords:'Passwords: doctors Doctor@123 · nurses Nurse@123 · lab Lab@123 · pharmacist Pharmacist@123 · patients Patient@123.',
     demo_try_patient:'Try Demo as Emmanuel Tabe',
     skip_main:'Skip to main content', legal_privacy:'Legal & Privacy', policy_nav:'HFA Policy', compliance_nav:'Compliance Centre',
+    registrations_nav:'Registrations & activity', registrations_sub:'Every account saved on the HFA server, newest first, with where it stands in sign-up and everything it has done.',
+    reg_all_roles:'All roles', reg_search:'Search name, email, phone or HFA number', reg_refresh:'Refresh', reg_none:'No account matches.',
+    reg_new_today:'New today', reg_new_week:'New in the last 7 days', reg_total:'Total accounts', reg_unpaid:'Plan not paid yet', reg_profile_due:'Profile to complete',
+    reg_stage:'Sign-up stage', reg_stage_unpaid:'Plan not paid', reg_stage_profile:'Profile to complete', reg_stage_approval:'Awaiting approval', reg_stage_done:'Complete',
+    reg_last_activity:'Last activity', reg_last_sign_in:'Last sign-in', reg_never:'Never', activity_btn:'Activity', activity_title:'Activity history',
+    activity_when:'When', activity_what:'What', activity_details:'Details', activity_by:'Done by', activity_self:'The account holder', activity_app:'reported by the app',
+    activity_none:'No activity recorded yet.', activity_count:'{n} entries', failed_logins_7d:'Failed sign-ins (7 days)', recent_activity_server:'Latest activity on the platform',
+    act_ACCOUNT_REGISTERED:'Registered', act_SIGNED_IN:'Signed in', act_SIGNED_OUT:'Signed out', act_SIGN_IN_FAILED:'Failed sign-in', act_PROFILE_COMPLETED:'Completed profile',
+    act_PAYMENT_REQUESTED:'Started a payment', act_PAYMENT_SUCCEEDED:'Payment confirmed', act_PAYMENT_FAILED:'Payment failed', act_MFA_ENABLED:'Turned on two-step sign-in',
+    act_ACCOUNT_UPDATED_BY_ADMIN:'Account changed by an administrator', act_ID_DOCUMENT_UPLOADED:'Uploaded identity document', act_UPDATE_HEALTH_PROFILE:'Updated health profile',
+    act_BOOK_APPOINTMENT:'Booked an appointment', act_CREATE_APPOINTMENT:'Created an appointment', act_SEND_MESSAGE:'Sent a message', act_UPDATE_SUBSCRIPTION:'Paid for a plan',
     privacy_nav:'Privacy & Data Protection', confidentiality_nav:'Confidentiality & Medical Secrecy',
 
     // Topbar page titles
@@ -1962,6 +1974,17 @@ const T = {
     demo_passwords:'Mots de passe : médecins Doctor@123 · infirmiers Nurse@123 · laboratoire Lab@123 · pharmacien Pharmacist@123 · patients Patient@123.',
     demo_try_patient:'Essayer la démo comme Emmanuel Tabe',
     skip_main:'Aller au contenu principal', legal_privacy:'Juridique & Confidentialité', policy_nav:'Politique HFA', compliance_nav:'Centre de Conformité',
+    registrations_nav:'Inscriptions et activité', registrations_sub:'Chaque compte enregistré sur le serveur HFA, du plus récent au plus ancien, avec son étape d\'inscription et tout ce qu\'il a fait.',
+    reg_all_roles:'Tous les rôles', reg_search:'Rechercher un nom, e-mail, téléphone ou numéro HFA', reg_refresh:'Actualiser', reg_none:'Aucun compte ne correspond.',
+    reg_new_today:'Nouveaux aujourd\'hui', reg_new_week:'Nouveaux sur 7 jours', reg_total:'Total des comptes', reg_unpaid:'Forfait non payé', reg_profile_due:'Profil à compléter',
+    reg_stage:'Étape d\'inscription', reg_stage_unpaid:'Forfait non payé', reg_stage_profile:'Profil à compléter', reg_stage_approval:'En attente d\'approbation', reg_stage_done:'Terminée',
+    reg_last_activity:'Dernière activité', reg_last_sign_in:'Dernière connexion', reg_never:'Jamais', activity_btn:'Activité', activity_title:'Historique d\'activité',
+    activity_when:'Quand', activity_what:'Quoi', activity_details:'Détails', activity_by:'Fait par', activity_self:'Le titulaire du compte', activity_app:'signalé par l\'application',
+    activity_none:'Aucune activité enregistrée pour le moment.', activity_count:'{n} entrées', failed_logins_7d:'Échecs de connexion (7 jours)', recent_activity_server:'Dernières activités sur la plateforme',
+    act_ACCOUNT_REGISTERED:'Inscription', act_SIGNED_IN:'Connexion', act_SIGNED_OUT:'Déconnexion', act_SIGN_IN_FAILED:'Échec de connexion', act_PROFILE_COMPLETED:'Profil complété',
+    act_PAYMENT_REQUESTED:'Paiement lancé', act_PAYMENT_SUCCEEDED:'Paiement confirmé', act_PAYMENT_FAILED:'Paiement échoué', act_MFA_ENABLED:'Connexion en deux étapes activée',
+    act_ACCOUNT_UPDATED_BY_ADMIN:'Compte modifié par un administrateur', act_ID_DOCUMENT_UPLOADED:'Pièce d\'identité téléversée', act_UPDATE_HEALTH_PROFILE:'Profil de santé mis à jour',
+    act_BOOK_APPOINTMENT:'Rendez-vous réservé', act_CREATE_APPOINTMENT:'Rendez-vous créé', act_SEND_MESSAGE:'Message envoyé', act_UPDATE_SUBSCRIPTION:'Forfait payé',
     privacy_nav:'Confidentialité & Protection des Données', confidentiality_nav:'Secret Médical & Confidentialité',
 
     // Topbar page titles
@@ -3007,7 +3030,20 @@ const nowT = () => new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-di
 const todayD = () => new Date().toISOString().slice(0,10);
 const tsNow = () => new Date().toISOString().replace('T',' ').slice(0,19);
 // Actions in this browser session. The audit trail that counts is the server's (Audit Logs page); no IP is invented here.
-const log = (action, resource, status='success') => { if(!CU) return; DB.auditLogs.unshift({id:'lg'+Date.now(),userId:CU.id,userName:CU.name,action,resource,timestamp:tsNow(),ip:'',status}); };
+// The server writes these itself where they happen, so the app does not send them again.
+const SERVER_LOGGED_ACTIONS = new Set(['LOGIN','LOGOUT','LOGIN_FAILED','SIGN_IN_AS_START','SIGN_IN_AS_STOP','PORTAL_PREVIEW','PASSWORD_CHANGED','RECORD_EXPORTED','PRIVACY_REQUEST_SUBMITTED','PRIVACY_REQUEST_UPDATED','SUBMIT_TRIAGE','TRIAGE_REVIEWED','SUBMIT_DOCTOR_PHOTO','UPLOAD_ID_DOCUMENT','RESOLVE_MEDICATION_ALERT','PAYMENT_FAILED','DELETE_USER']);
+// Records an action: shown at once in this browser and saved to the server's permanent activity log.
+const log = (action, resource, status='success') => {
+  if(!CU) return;
+  const details = status && typeof status==='object' ? status : null, outcome = status==='failed' ? 'failed' : 'success';
+  DB.auditLogs.unshift({id:'lg'+Date.now(),userId:CU.id,userName:CU.name,action,resource,timestamp:tsNow(),ip:'',status:outcome});
+  if (!ApiState.enabled || !ApiState.authenticated || ApiState.offline || SERVER_LOGGED_ACTIONS.has(action)) return;
+  const body = {action, resource:String(resource||'').slice(0,200), outcome};
+  if (details) body.details = Object.fromEntries(Object.entries(details)
+    .filter(([,value])=>value===null||['string','number','boolean'].includes(typeof value)).slice(0,10)
+    .map(([key,value])=>[key.slice(0,40), typeof value==='string'?value.slice(0,200):value]));
+  apiRequest('/api/v1/activity-log','POST',body).catch(()=>{});
+};
 const auditActionLabel = action => action==='INCIDENT_REPORT' ? t('incident_report_action') : action==='CONFIDENTIALITY_PLEDGE' ? t('confidentiality_pledge_action') : action;
 const lt = value => value[LANG] || value.en;
 const convBetween = (a,b) => DB.messages.filter(m=>(m.from===a&&m.to===b)||(m.from===b&&m.to===a));
@@ -3291,7 +3327,7 @@ const IC = {
 const NAV = {
   admin:[
     {s:()=>t('platform_overview'),items:[{id:'dashboard',l:()=>t('dashboard'),i:'grid'},{id:'admin-control',l:()=>t('control_center'),i:'grid'},{id:'audit',l:()=>t('audit_logs'),i:'shield'}]},
-    {s:()=>t('user'),items:[{id:'mgr-approvals',l:()=>pendingApprovalsLabel(),i:'shield'},{id:'mgr-d',l:()=>t('doctors'),i:'pulse'},{id:'mgr-n',l:()=>t('nurses'),i:'heart'},{id:'mgr-p',l:()=>t('patients'),i:'user'},{id:'facilities',l:()=>t('facilities_nav'),i:'grid'}]},
+    {s:()=>t('user'),items:[{id:'registrations',l:()=>t('registrations_nav'),i:'user'},{id:'mgr-approvals',l:()=>pendingApprovalsLabel(),i:'shield'},{id:'mgr-d',l:()=>t('doctors'),i:'pulse'},{id:'mgr-n',l:()=>t('nurses'),i:'heart'},{id:'mgr-p',l:()=>t('patients'),i:'user'},{id:'facilities',l:()=>t('facilities_nav'),i:'grid'}]},
     {s:()=>t('administration'),items:[{id:'portal-access',l:()=>t('pa_nav'),i:'shield'},{id:'mgr-a',l:()=>t('administrators'),i:'user'},{id:'integrations',l:()=>t('integrations_nav'),i:'clip'},{id:'triage-queue',l:()=>t('triage_queue_nav'),i:'pulse'},{id:'safety',l:()=>t('safety_nav'),i:'shield'}]},
     {s:()=>t('legal_privacy'),items:[{id:'policy',l:()=>t('policy_nav'),i:'shield'},{id:'compliance',l:()=>t('compliance_nav'),i:'shield'},{id:'privacy',l:()=>t('privacy_nav'),i:'file'},{id:'confidentiality',l:()=>t('confidentiality_nav'),i:'clip'}]},
     {s:()=>t('platform_overview'),items:[{id:'appointments',l:()=>t('all_appointments'),i:'cal'},{id:'messages',l:()=>t('communications'),i:'msg'}]},
@@ -3869,6 +3905,7 @@ function renderRolePage(page, r, pc) {
     if (page==='dashboard') renderAdminDash(pc);
     else if (page==='admin-control') renderAdminControl(pc);
     else if (page==='audit') renderAudit(pc);
+    else if (page==='registrations') renderRegistrations(pc);
     else if (page==='mgr-approvals') renderApprovals(pc);
     else if (page==='mgr-d') renderManage(pc,'doctor',t('doctors'));
     else if (page==='mgr-n') renderManage(pc,'nurse',t('nurses'));
@@ -3981,7 +4018,7 @@ function renderAdminDash(pc) {
   $('tbt').textContent=t('admin_dashboard');
   topBtn(`<button class="btn bp bsm" onclick="navigate('admin-control')">${IC.shield} ${t('control_center')}</button>`);
   const docs=DB.users.filter(u=>u.role==='doctor'), nurs=DB.users.filter(u=>u.role==='nurse'), pats=DB.users.filter(u=>u.role==='patient');
-  const susp=DB.users.filter(u=>u.status==='suspended'), fails=DB.auditLogs.filter(l=>l.status==='failed');
+  const susp=DB.users.filter(u=>u.status==='suspended');
   const pendingCount = pendingApprovalsCount();
   pc.innerHTML=`<div class="page">
     <div class="ph"><h2>${t('platform_overview')}</h2><p>${LANG==='fr'?'Surveiller l\'activité et gérer la plateforme':'Monitor system activity and manage platform health'}</p></div>
@@ -3993,20 +4030,36 @@ function renderAdminDash(pc) {
       <div class="sc cg"><div class="sv">${pats.length}</div><div class="sl">${t('total_patients')}</div></div>
       <div class="sc cp"><div class="sv">${pendingCount}</div><div class="sl">${t('pending_approvals_nav')}</div></div>
       <div class="sc cr"><div class="sv">${susp.length}</div><div class="sl">${t('suspended')}</div></div>
-      <div class="sc cp"><div class="sv">${fails.length}</div><div class="sl">${t('failed_logins')}</div></div>
+      <div class="sc cp"><div class="sv" id="dash-failed">…</div><div class="sl">${t('failed_logins_7d')}</div></div>
     </div>
     <div class="card">
-      <div class="ch"><div class="ct">${t('recent_activity')}</div></div>
-      <div class="tw"><table><thead><tr><th>${t('user')}</th><th>${t('action')}</th><th>${t('resource')}</th><th>${t('timestamp')}</th><th>${t('status')}</th></tr></thead>
-      <tbody>${DB.auditLogs.slice(0,10).map(l=>`<tr style="${l.status==='failed'?'background:#fff8f8':''}">
-        <td class="bo" style="font-size:.82rem">${l.userName}</td>
-        <td><code class="tg" style="${l.status==='failed'?'background:#fce8e8;color:#6e1a13':''}">${auditActionLabel(l.action)}</code></td>
-        <td class="mu sm">${tv(l.resource)}</td>
-        <td class="mu sm">${l.timestamp}</td>
-        <td>${l.status==='success'?`<span class="badge bsu">${IC.chk}${t('success')}</span>`:`<span class="badge bda">${IC.x}${t('failed')}</span>`}</td>
-      </tr>`).join('')}</tbody></table></div>
+      <div class="ch"><div class="ct">${t('recent_activity_server')}</div><button class="btn bs bsm" onclick="navigate('registrations')">${t('registrations_nav')}</button></div>
+      <div class="tw" id="dash-activity"><p class="mu sm">…</p></div>
     </div>
   </div>`;
+  loadDashboardActivity();
+}
+// Latest platform activity and failed sign-ins come from the server's permanent activity log.
+function loadDashboardActivity() {
+  const box=$('dash-activity'), failed=$('dash-failed');
+  if (!ApiState.enabled) { box.innerHTML=`<p class="mu sm">${t('accounts_unavailable_body')}</p>`; failed.textContent='—'; return; }
+  const since=new Date(Date.now()-7*86400000).toISOString();
+  apiRequest(`/api/v1/admin/audit?action=SIGN_IN_FAILED&since=${encodeURIComponent(since)}&limit=2000`)
+    .then(({data})=>{ if (failed.isConnected) failed.textContent=String(data.entries.length); })
+    .catch(()=>{ if (failed.isConnected) failed.textContent='—'; });
+  apiRequest('/api/v1/admin/audit?limit=10').then(({data})=>{
+    if (!box.isConnected) return;
+    const entries=data.entries||[];
+    if (!entries.length) { box.innerHTML=`<p class="mu sm">${t('activity_none')}</p>`; return; }
+    box.innerHTML=`<table><thead><tr><th>${t('user')}</th><th>${t('activity_what')}</th><th>${t('activity_details')}</th><th>${t('activity_when')}</th><th></th></tr></thead>
+      <tbody>${entries.map(entry=>{ const person=entry.actorId||entry.targetId; return `<tr style="${entry.action==='SIGN_IN_FAILED'||entry.details?.outcome==='failed'?'background:#fff8f8':''}">
+        <td class="bo" style="font-size:.82rem">${hx(entry.actorName||entry.targetName||'—')}</td>
+        <td class="sm">${hx(activityLabel(entry.action))}</td>
+        <td class="sm">${activityDetails(entry)}</td>
+        <td class="mu sm" style="white-space:nowrap">${hx(String(entry.createdAt).replace('T',' ').slice(0,19))}</td>
+        <td>${person?`<button class="btn bs bsm" onclick="showUserActivity('${hx(person)}')">${t('activity_btn')}</button>`:''}</td>
+      </tr>`; }).join('')}</tbody></table>`;
+  }).catch(error=>{ if (box.isConnected) box.innerHTML=`<div class="alt ae">${hx(error.message)}</div>`; });
 }
 
 function renderAdminControl(pc) {
@@ -4061,6 +4114,95 @@ function renderAudit(pc) {
         <td><code style="font-family:var(--fm);font-size:.72rem;color:var(--t3)">${hx(entry.ip||'')}</code></td>
       </tr>`).join('')}</tbody></table>`;
   }).catch(error=>{ body.innerHTML=`<div class="alt ae">${hx(error.message)}</div>`; });
+}
+
+// ═══════════════════════ REGISTRATIONS & ACTIVITY (administrators) ═══════════════════════
+const REG_STATE = { accounts: [], role: '', query: '' };
+const activityLabel = action => { const key='act_'+action, text=t(key); return text!==key ? text : String(action).replace(/_/g,' ').toLowerCase().replace(/^./,c=>c.toUpperCase()); };
+const activityTime = value => value ? `${hx(String(value).slice(0,10))}<br>${hx(String(value).slice(11,16))}` : t('reg_never');
+function registrationStage(account) {
+  const today=new Date().toISOString().slice(0,10), sub=account.subscription;
+  if (account.role==='patient' && !(sub && sub.status==='active' && sub.renewalDate && sub.renewalDate>=today)) return ['reg_stage_unpaid','bwa'];
+  if (account.onboardingRequired) return ['reg_stage_profile','bwa'];
+  if (account.status==='pending_approval') return ['reg_stage_approval','bwa'];
+  return ['reg_stage_done','bsu'];
+}
+function renderRegistrations(pc) {
+  $('tbt').textContent=t('registrations_nav');
+  topBtn(`<button class="btn bs bsm" onclick="loadRegistrations()">${t('reg_refresh')}</button>`);
+  const roles=['patient','doctor','nurse','pharmacist','labtech','ambulance','admin'];
+  pc.innerHTML=`<div class="page">
+    <div class="ph"><h2>${t('registrations_nav')}</h2><p>${t('registrations_sub')}</p></div>
+    <div class="stats" id="reg-stats"></div>
+    <div class="card">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+        <select class="fc" id="reg-role" style="max-width:200px" onchange="REG_STATE.role=this.value;drawRegistrations()" aria-label="${t('reg_all_roles')}">
+          <option value="">${t('reg_all_roles')}</option>${roles.map(role=>`<option value="${role}" ${REG_STATE.role===role?'selected':''}>${hx(tv(role.charAt(0).toUpperCase()+role.slice(1)))}</option>`).join('')}
+        </select>
+        <input class="fc" id="reg-search" style="flex:1;min-width:200px" placeholder="${t('reg_search')}" aria-label="${t('reg_search')}" value="${hx(REG_STATE.query)}" oninput="REG_STATE.query=this.value;drawRegistrations()">
+      </div>
+      <div class="tw" id="reg-body"><p class="mu sm">…</p></div>
+    </div>
+  </div>`;
+  if (!ApiState.enabled) { $('reg-body').innerHTML=`<p class="mu sm">${t('accounts_unavailable_body')}</p>`; return; }
+  loadRegistrations();
+}
+function loadRegistrations() {
+  const body=$('reg-body'); if (!body) return;
+  apiRequest('/api/v1/admin/accounts').then(({data})=>{
+    REG_STATE.accounts=data.accounts||[];
+    drawRegistrations();
+  }).catch(error=>{ if (body.isConnected) body.innerHTML=`<div class="alt ae">${hx(error.message)}</div>`; });
+}
+function drawRegistrations() {
+  const body=$('reg-body'), stats=$('reg-stats'); if (!body) return;
+  const all=REG_STATE.accounts, now=Date.now(), today=new Date().toISOString().slice(0,10);
+  const stage=account=>registrationStage(account)[0];
+  stats.innerHTML=`
+    <div class="sc ce"><div class="sv">${all.filter(a=>String(a.createdAt).slice(0,10)===today).length}</div><div class="sl">${t('reg_new_today')}</div></div>
+    <div class="sc cb"><div class="sv">${all.filter(a=>now-new Date(a.createdAt).getTime()<7*86400000).length}</div><div class="sl">${t('reg_new_week')}</div></div>
+    <div class="sc cg"><div class="sv">${all.length}</div><div class="sl">${t('reg_total')}</div></div>
+    <div class="sc cp"><div class="sv">${all.filter(a=>stage(a)==='reg_stage_unpaid').length}</div><div class="sl">${t('reg_unpaid')}</div></div>
+    <div class="sc cr"><div class="sv">${all.filter(a=>stage(a)==='reg_stage_profile').length}</div><div class="sl">${t('reg_profile_due')}</div></div>`;
+  const query=REG_STATE.query.trim().toLowerCase();
+  const rows=all.filter(a=>(!REG_STATE.role||a.role===REG_STATE.role)&&(!query||[a.name,a.email,a.phone,a.hfaId].some(value=>String(value||'').toLowerCase().includes(query))));
+  if (!rows.length) { body.innerHTML=`<p class="mu sm">${t('reg_none')}</p>`; return; }
+  body.innerHTML=`<table><thead><tr><th>${t('user')}</th><th>${t('role')}</th><th>${t('status')}</th><th>${t('reg_stage')}</th><th>${t('joined')}</th><th>${t('reg_last_sign_in')}</th><th>${t('reg_last_activity')}</th><th>${t('actions')}</th></tr></thead>
+    <tbody>${rows.map(a=>{ const [stageKey,stageClass]=registrationStage(a); return `<tr>
+      <td><div class="bo sm">${hx(a.name)}</div><div class="mu sm">${hx(a.email||a.phone||'—')}</div><code class="code-chip" style="margin-top:2px;display:inline-block">${hx(a.hfaId||'—')}</code></td>
+      <td class="sm">${hx(tv(a.role==='admin'&&a.adminRole?a.adminRole:a.role.charAt(0).toUpperCase()+a.role.slice(1)))}${a.subscription?`<div class="mu sm">${hx(getTierName(a.subscription.tier))}</div>`:''}</td>
+      <td>${userStatusBadge(a)}</td>
+      <td><span class="badge ${stageClass}">${t(stageKey)}</span></td>
+      <td class="mu sm">${activityTime(a.createdAt)}</td>
+      <td class="mu sm">${activityTime(a.lastSignInAt)}</td>
+      <td class="mu sm">${activityTime(a.lastActivityAt)}</td>
+      <td><button class="btn bs bsm" style="white-space:nowrap" onclick="showUserActivity('${hx(a.id)}')">${t('activity_btn')} (${a.activityCount})</button></td>
+    </tr>`; }).join('')}</tbody></table>`;
+}
+function activityDetails(entry) {
+  const { source, actingAs, ...rest } = entry.details || {};
+  const parts = Object.entries(rest).filter(([,value])=>value!==null&&value!=='').map(([key,value])=>`${key}: ${typeof value==='object'?JSON.stringify(value):value}`);
+  if (entry.targetId && entry.actorId !== entry.targetId && entry.targetName && !actingAs) parts.unshift(`→ ${entry.targetName}`);
+  return hx(parts.join(' · ')) + (source==='app' ? ` <span class="mu">(${t('activity_app')})</span>` : '');
+}
+function showUserActivity(userId) {
+  const account=REG_STATE.accounts.find(a=>a.id===userId)||G(userId)||{name:''};
+  openMo(`<div class="mh"><div class="mt2">${t('activity_title')} — ${hx(account.name)}</div><button class="mc" onclick="closeMo()">${IC.x}</button></div>
+    <div id="activity-body" style="max-height:60vh;overflow:auto"><p class="mu sm">…</p></div>`);
+  $('mbox').classList.add('mo-wide');
+  apiRequest(`/api/v1/admin/audit?userId=${encodeURIComponent(userId)}&limit=1000`).then(({data})=>{
+    const box=$('activity-body'); if (!box) return;
+    const entries=data.entries||[];
+    if (!entries.length) { box.innerHTML=`<p class="mu sm">${t('activity_none')}</p>`; return; }
+    box.innerHTML=`<p class="mu sm" style="margin-bottom:8px">${tfmt('activity_count',{n:entries.length})}</p><div class="tw"><table><thead><tr><th>${t('activity_when')}</th><th>${t('activity_what')}</th><th>${t('activity_details')}</th><th>${t('activity_by')}</th><th>IP</th></tr></thead>
+      <tbody>${entries.map(entry=>`<tr style="${entry.action==='SIGN_IN_FAILED'||entry.details?.outcome==='failed'?'background:#fff8f8':''}">
+        <td class="mu sm" style="white-space:nowrap">${hx(String(entry.createdAt).replace('T',' ').slice(0,19))}</td>
+        <td><div class="sm bo">${hx(activityLabel(entry.action))}</div><code class="tg" style="font-size:.66rem">${hx(entry.action)}</code></td>
+        <td class="sm">${activityDetails(entry)}</td>
+        <td class="sm">${entry.actorId===userId?t('activity_self'):hx(entry.actorName||'—')}</td>
+        <td><code style="font-family:var(--fm);font-size:.72rem;color:var(--t3)">${hx(entry.ip||'')}</code></td>
+      </tr>`).join('')}</tbody></table></div>`;
+  }).catch(error=>{ const box=$('activity-body'); if (box) box.innerHTML=`<div class="alt ae">${hx(error.message)}</div>`; });
 }
 
 function renderCompliance(pc) {
@@ -4212,6 +4354,7 @@ function renderManage(pc, roleFilter, title) {
         <td>${userStatusBadge(u)}</td>
         <td class="mu sm">${u.createdAt}</td>
         <td><div style="display:flex;gap:4px">
+          ${ApiState.enabled?`<button class="btn bs bsm" onclick="showUserActivity('${u.id}')" title="${t('activity_title')}">${t('activity_btn')}</button>`:''}
           ${protectedSuper ? `<span class="mu sm">${t('super_admin_protect_msg')}</span>` : `
           <button class="btn bgh bsm" onclick="showEditUser('${u.id}')">${IC.edit}</button>
           ${roleFilter==='patient'?`<button class="btn bs bsm" onclick="showPatientDocuments('${u.id}')">${IC.file} ${t('medical_documents_title')}</button>`:''}
@@ -5466,7 +5609,7 @@ function togVid() {
 
 // ═══════════════════════ MODALS ═══════════════════════
 function openMo(html) { $('mbox').innerHTML=html; show('movr'); }
-function closeMo() { hide('movr'); $('mbox').innerHTML=''; }
+function closeMo() { hide('movr'); $('mbox').innerHTML=''; $('mbox').classList.remove('mo-wide'); }
 function cmbg(e) { if(e.target===$('movr')) closeMo(); }
 
 function showAddNote() {

@@ -226,6 +226,7 @@ function installAccountSecurity(app, config, store, authenticated, { authLimit, 
       return response.status(401).json({ error: 'That code is not correct' });
     }
     store.db.prepare('DELETE FROM mfa_challenges WHERE token_hash=?').run(tokenHash);
+    store.audit(user.id, 'SIGNED_IN', { targetId: user.id, details: { method: 'two_step' }, ip: request.ip });
     startSession(response, user);
     response.json(sessionPayload(user));
   });

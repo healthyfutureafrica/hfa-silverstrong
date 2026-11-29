@@ -90,11 +90,13 @@ test('Super Admin can preview portals and sign in as staff or pharmacy accounts,
 
     // The audit log has every step, readable by the administrator.
     const actions = store.auditLog().map(entry => `${entry.action}:${entry.targetName || entry.details.portal || ''}`).reverse();
-    assert.deepEqual(actions, ['PORTAL_PREVIEW:doctor', 'SIGN_IN_AS_START:Dr Synthetic', 'SIGN_IN_AS_STOP:Dr Synthetic', 'SIGN_IN_AS_START:Synthetic Pharmacy']);
+    assert.deepEqual(actions, ['SIGNED_IN:Super Admin', 'PORTAL_PREVIEW:doctor', 'SIGN_IN_AS_START:Dr Synthetic', 'SIGN_IN_AS_STOP:Dr Synthetic', 'SIGN_IN_AS_START:Synthetic Pharmacy', 'SIGNED_OUT:Synthetic Pharmacy', 'SIGNED_IN:Synthetic Patient']);
+    const signedOut = store.auditLog().find(entry => entry.action === 'SIGNED_OUT');
+    assert.equal(signedOut.actorName, 'Super Admin', 'signing out while acting as someone else is credited to the administrator');
     const adminBrowser = client(base);
     await adminBrowser.call('/api/auth/login', { email: 'chief@example.invalid', password: 'Synthetic-admin-pass' });
     const audit = await (await adminBrowser.call('/api/v1/admin/audit')).json();
-    assert.equal(audit.data.entries.length, 4);
+    assert.equal(audit.data.entries.length, 8);
     assert.equal(audit.data.entries[0].actorName, 'Super Admin');
   } finally { await new Promise(resolve => server.close(resolve)); store.close(); }
 });

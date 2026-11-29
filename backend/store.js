@@ -118,6 +118,8 @@ class Store {
       ip TEXT, created_at TEXT NOT NULL
     )`);
     this.db.exec('CREATE INDEX IF NOT EXISTS users_facility ON users(facility_id)');
+    this.db.exec('CREATE INDEX IF NOT EXISTS audit_log_actor ON audit_log(actor_id, created_at)');
+    this.db.exec('CREATE INDEX IF NOT EXISTS audit_log_target ON audit_log(target_id, created_at)');
     this.backfillNumbers();
   }
 
@@ -303,10 +305,31 @@ class Store {
     this.db.prepare('INSERT INTO audit_log VALUES (?,?,?,?,?,?,?)').run(randomUUID(), actorId, action, targetId, JSON.stringify(details), ip, new Date().toISOString());
   }
 
-  auditLog(limit = 200) {
-    return this.db.prepare(`SELECT a.id, a.action, a.target_id AS targetId, a.details, a.ip, a.created_at AS createdAt, actor.name AS actorName, target.name AS targetName, target.role AS targetRole
-      FROM audit_log a LEFT JOIN users actor ON actor.id=a.actor_id LEFT JOIN users target ON target.id=a.target_id ORDER BY a.created_at DESC LIMIT ?`).all(limit)
+  /** Activity log, newest first. `userId` keeps entries the person did or that were done to their account. */
+  auditLog(limit = 200, { userId = null, action = null, since = null } = {}) {
+    const where = [], params = [];
+    if (userId) { where.push('(a.actor_id=? OR a.target_id=?)'); params.push(userId, userId); }
+    if (action) { where.push('a.action=?'); params.push(action); }
+    if (since) { where.push('a.created_at>=?'); params.push(since); }
+    return this.db.prepare(`SELECT a.id, a.action, a.actor_id AS actorId, a.target_id AS targetId, a.details, a.ip, a.created_at AS createdAt, actor.name AS actorName, actor.role AS actorRole, target.name AS targetName, target.role AS targetRole
+      FROM audit_log a LEFT JOIN users actor ON actor.id=a.actor_id LEFT JOIN users target ON target.id=a.target_id
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY a.created_at DESC LIMIT ?`).all(...params, limit)
       .map(row => ({ ...row, details: JSON.parse(row.details) }));
+  }
+
+  /** Every account (newest first) with where it stands in sign-up and when it was last active (administrators). */
+  accountRegister() {
+    const activity = this.db.prepare(`SELECT COUNT(*) AS count, MAX(created_at) AS last FROM audit_log WHERE actor_id=? OR target_id=?`);
+    const signIn = this.db.prepare(`SELECT MAX(created_at) AS last FROM audit_log WHERE actor_id=? AND action='SIGNED_IN'`);
+    return this.db.prepare("SELECT id FROM users WHERE status!='deleted' ORDER BY created_at DESC, id").all().map(({ id }) => {
+      const user = this.user(id), seen = activity.get(id, id);
+      return {
+        id, name: user.name, email: user.email, phone: user.phone, role: user.role, status: user.status, hfaId: user.hfaId,
+        adminRole: user.adminRole || null, createdAt: user.createdAt, onboardingRequired: !!user.onboardingRequired,
+        subscription: user.role === 'patient' && user.subscription ? { tier: user.subscription.tier, status: user.subscription.status, renewalDate: user.subscription.renewalDate || null } : null,
+        activityCount: seen.count, lastActivityAt: seen.last || null, lastSignInAt: signIn.get(id).last || null
+      };
+    });
   }
 
   session(token) {

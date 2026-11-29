@@ -54,8 +54,18 @@ function installAdminAccessRoutes(app, config, store, authenticated, admin, { co
     response.json({ ...sessionPayload(target), impersonatedBy: { id: request.user.id, name: request.user.name } });
   });
 
-  app.get('/api/v1/admin/audit', authenticated, notWhileActingAsSomeoneElse, admin, (request, response) =>
-    response.json({ success: true, data: { entries: store.auditLog() }, message: 'OK', timestamp: new Date().toISOString() }));
+  // Activity log: everything, one person's history (?userId=), or one kind of event (?action=, ?since=).
+  app.get('/api/v1/admin/audit', authenticated, notWhileActingAsSomeoneElse, admin, (request, response) => {
+    const query = z.object({
+      userId: z.string().max(100).optional(), action: z.string().regex(/^[A-Z_]{2,60}$/).optional(),
+      since: z.string().datetime().optional(), limit: z.coerce.number().int().min(1).max(2000).default(200)
+    }).parse(request.query);
+    if (query.userId && !store.user(query.userId)) return response.status(404).json({ error: 'Account not found' });
+    response.json({ success: true, data: { entries: store.auditLog(query.limit, query) }, message: 'OK', timestamp: new Date().toISOString() });
+  });
+  // Every registered account, newest first, with sign-up stage and last activity.
+  app.get('/api/v1/admin/accounts', authenticated, notWhileActingAsSomeoneElse, admin, (request, response) =>
+    response.json({ success: true, data: { accounts: store.accountRegister() }, message: 'OK', timestamp: new Date().toISOString() }));
 }
 
 module.exports = { installAdminAccessRoutes, RETURN_COOKIE, ENTERABLE_ROLES };

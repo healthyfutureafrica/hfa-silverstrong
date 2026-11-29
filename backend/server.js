@@ -159,7 +159,8 @@ function createApp(config, store, provider) {
     const completionRoute = request.method === 'GET' && request.path === '/api/session'
       || mfaRoute
       || request.method === 'PUT' && request.path === '/api/v1/account/profile'
-      || request.method === 'PUT' && request.path === `/api/v1/users/${user.id}/health-profile` && user.role === 'patient';
+      || request.method === 'PUT' && request.path === `/api/v1/users/${user.id}/health-profile` && user.role === 'patient'
+      || request.method === 'POST' && request.path === '/api/v1/activity-log';
     const paymentRoute = request.method === 'GET' && (
       request.path === '/api/v1/payments/options'
       || request.path === '/api/v1/payments'
@@ -285,6 +286,7 @@ function createApp(config, store, provider) {
       if (vaccinationDocument) saveEncryptedFile(config, store, user.id, vaccinationDocument.id, { fileName: vaccinationDocument.fileName, category: 'Vaccination record', notes: 'Uploaded at registration', relatedApptId: '' }, vaccination.bytes, vaccination.mime);
       if (health) saveHealthRecord(config, store, user.id, recordWithConsentTimes(health));
       if (application) recordApplication(store, user.id, application);
+      store.audit(user.id, 'ACCOUNT_REGISTERED', { targetId: user.id, details: { role: user.role, ...(input.role === 'patient' ? { plan: subscriptionTier } : {}) }, ip: request.ip });
       store.db.exec('COMMIT');
     } catch (error) { store.db.exec('ROLLBACK'); throw error; }
     startSession(response, user);
@@ -383,6 +385,7 @@ function createApp(config, store, provider) {
     try {
       if ((input.email && store.credentials(input.email)) || (validLoginPhone(input.phone) && store.credentialsByPhone(input.phone))) { store.db.exec('ROLLBACK'); return response.status(409).json({ error: 'Email or phone number already registered' }); }
       const user = store.createUser({ ...input, role: 'pharmacist', deferNumbering:true, profile: { pharmacyLicense: input.pharmacyLicense, onboardingRequired: true } }, passwordHash, 'pending_approval');
+      store.audit(user.id, 'ACCOUNT_REGISTERED', { targetId: user.id, details: { role: 'pharmacist' }, ip: request.ip });
       store.db.exec('COMMIT');
       startSession(response, user);
       response.status(201).json(config.requireMfa ? mfaSetupPayload(user) : sessionPayload(user));
@@ -393,16 +396,26 @@ function createApp(config, store, provider) {
     const input = z.object({ email: z.string().trim().min(3).max(254), password: z.string().min(1).max(128) }).strict().parse(request.body);
     const credentials = input.email.includes('@') ? store.credentials(input.email) : store.credentialsByPhone(input.email);
     const valid=await verifyPassword(input.password,credentials?.password_hash||`00000000000000000000000000000000:${'0'.repeat(128)}`);
-    if (!credentials || !valid) return response.status(401).json({ error: 'Invalid email or password' });
+    if (!credentials || !valid) {
+      // A wrong password for a real account goes into that account's history (unknown identifiers are not stored).
+      if (credentials) store.audit(credentials.id, 'SIGN_IN_FAILED', { targetId: credentials.id, details: { reason: 'wrong_password' }, ip: request.ip });
+      return response.status(401).json({ error: 'Invalid email or password' });
+    }
     const user = store.user(credentials.id);
-    if (!['active', 'pending_approval'].includes(user.status)) return response.status(403).json({ error: 'Account is not active; administrator review may be required' });
+    if (!['active', 'pending_approval'].includes(user.status)) {
+      store.audit(user.id, 'SIGN_IN_FAILED', { targetId: user.id, details: { reason: `account_${user.status}` }, ip: request.ip });
+      return response.status(403).json({ error: 'Account is not active; administrator review may be required' });
+    }
     // Two-step sign-in: no session until the code from the authenticator app is checked (POST /api/auth/mfa).
     const challenge = security.challengeFor(user);
     if (challenge) return response.json({ mfaRequired: true, challenge, emailCode: security.emailBackupFor(user) });
+    store.audit(user.id, 'SIGNED_IN', { targetId: user.id, details: { method: 'password' }, ip: request.ip });
     startSession(response, user);
     response.json(config.requireMfa ? mfaSetupPayload(user) : sessionPayload(user));
   });
   app.post('/api/auth/logout', (request, response) => {
+    const signedIn = store.sessionDetails(cookieToken(request));
+    if (signedIn) store.audit(signedIn.impersonator?.id || signedIn.user.id, 'SIGNED_OUT', { targetId: signedIn.user.id, ip: request.ip });
     store.logout(cookieToken(request));
     // Signing out while signed in as someone else also ends the administrator's own session.
     const returnCookie = (request.headers.cookie || '').split(';').map(value => value.trim()).find(value => value.startsWith(RETURN_COOKIE + '='));
@@ -420,6 +433,24 @@ function createApp(config, store, provider) {
     if (!store.canNotify(request.user, store.user(input.patientId))) return response.status(403).json({ error: 'You cannot create activity for this patient' });
     try { response.status(202).json(store.activity(request.user, input, config.ready, message)); }
     catch (error) { response.status(409).json({ error: 'Activity idempotency conflict' }); }
+  });
+  // Actions taken in the app (booking, messaging, uploads, calls…) are kept in the permanent activity log so
+  // administrators can follow each account. Entries are marked as reported by the app; the server's own
+  // records (sign-in, payments, profile completion…) are written where they happen.
+  const appActivityLimit = rateLimit({ windowMs: 60000, limit: 60, keyGenerator: request => request.user.id, standardHeaders: 'draft-8', legacyHeaders: false });
+  app.post('/api/v1/activity-log', authenticated, appActivityLimit, (request, response) => {
+    const input = z.object({
+      action: z.string().regex(/^[A-Z][A-Z_]{1,59}$/), resource: z.string().trim().max(200).default(''),
+      outcome: z.enum(['success', 'failed']).default('success'),
+      details: z.record(z.string().max(40), z.union([z.string().max(200), z.number(), z.boolean(), z.null()])).optional()
+    }).strict().parse(request.body);
+    if (input.details && Object.keys(input.details).length > 10) return response.status(400).json({ error: 'details: Too many fields' });
+    const actorId = request.impersonator?.id || request.user.id;
+    store.audit(actorId, input.action, { targetId: request.user.id, ip: request.ip, details: {
+      ...(input.details || {}), ...(input.resource ? { resource: input.resource } : {}), ...(input.outcome === 'failed' ? { outcome: 'failed' } : {}),
+      ...(request.impersonator ? { actingAs: request.user.id } : {}), source: 'app'
+    } });
+    response.sendStatus(204);
   });
   app.get('/api/deliveries/:id', authenticated, (request, response) => {
     const job = store.db.prepare('SELECT deliveries.*,activities.actor_id FROM deliveries JOIN activities ON activities.id=deliveries.activity_id WHERE deliveries.id=?').get(request.params.id);
