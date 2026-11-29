@@ -35,7 +35,8 @@
   const handles = (page, role) => !!PAGES[page]?.includes(role);
   const PAGE_RENDERERS = { 'doctor-hours': pc => renderHours(pc) };
   function renderPage(page, pc) {
-    if (!online()) { pc.innerHTML = `<div class="page"><div class="card"><p class="mu">${esc(t('accounts_unavailable_body'))}</p></div></div>`; return; }
+    // Readings and medicine reminders also work offline (readings sync on reconnect); hours need the server.
+    if (page === 'doctor-hours' && !online()) { pc.innerHTML = `<div class="page"><div class="card"><p class="mu">${esc(t('accounts_unavailable_body'))}</p></div></div>`; return; }
     PAGE_RENDERERS[page](pc);
   }
 
@@ -260,15 +261,124 @@
     $('mbox').classList.add('mo-wide');
   }
 
+  // ───── Medicine reminders (patients) ─────
+  // Dose times and "taken" ticks stay on this device and hold only prescription ids and times — never medicine
+  // names (those come from the encrypted prescription records). Alerts show while the app is open or installed.
+  Object.assign(T.en, {
+    mr_nav: 'Medicine reminders', mr_title: 'Medicine reminders',
+    mr_intro: 'Choose when to take each prescribed medicine. HFA reminds you at those times while the app is open or installed on this phone, and you tick each dose when taken.',
+    mr_none: 'You have no current prescriptions. Medicines your doctor prescribes appear here.', mr_on: 'Remind me', mr_times: 'Times', mr_add_time: '+ Add a time',
+    mr_save: 'Save reminders', mr_saved: 'Saved on this device.', mr_today: 'Today', mr_taken: 'Taken', mr_mark: 'Mark as taken', mr_due: 'Due now', mr_later: 'Later today', mr_missed: 'Not ticked',
+    mr_nothing_today: 'No doses planned today. Turn on reminders for a medicine below.', mr_allow: 'Allow alerts on this device', mr_allowed: 'Alerts are on for this device.',
+    mr_blocked: 'Alerts are blocked in this browser’s settings; reminders still show inside the app.', mr_alert: 'Time to take {drug} {dose}', mr_banner: 'Medicine due now: {list}',
+    mr_device_note: 'Reminders are kept on this device only. Set them again on another phone.'
+  });
+  Object.assign(T.fr, {
+    mr_nav: 'Rappels de médicaments', mr_title: 'Rappels de médicaments',
+    mr_intro: 'Choisissez quand prendre chaque médicament prescrit. HFA vous le rappelle à ces heures lorsque l’application est ouverte ou installée sur ce téléphone, et vous cochez chaque prise.',
+    mr_none: 'Vous n’avez pas d’ordonnance en cours. Les médicaments prescrits par votre médecin apparaissent ici.', mr_on: 'Me le rappeler', mr_times: 'Heures', mr_add_time: '+ Ajouter une heure',
+    mr_save: 'Enregistrer les rappels', mr_saved: 'Enregistré sur cet appareil.', mr_today: 'Aujourd’hui', mr_taken: 'Pris', mr_mark: 'Marquer comme pris', mr_due: 'À prendre maintenant', mr_later: 'Plus tard', mr_missed: 'Non coché',
+    mr_nothing_today: 'Aucune prise prévue aujourd’hui. Activez les rappels pour un médicament ci-dessous.', mr_allow: 'Autoriser les alertes sur cet appareil', mr_allowed: 'Les alertes sont activées sur cet appareil.',
+    mr_blocked: 'Les alertes sont bloquées dans les réglages du navigateur ; les rappels s’affichent quand même dans l’application.', mr_alert: 'Il est l’heure de prendre {drug} {dose}', mr_banner: 'Médicament à prendre maintenant : {list}',
+    mr_device_note: 'Les rappels sont gardés sur cet appareil uniquement. Configurez-les à nouveau sur un autre téléphone.'
+  });
+  const storeKey = () => `hfa-med-reminders-${CU?.id || ''}`;
+  const readStore = () => { try { return JSON.parse(localStorage.getItem(storeKey()) || '{}'); } catch { return {}; } };
+  const writeStore = value => { try { localStorage.setItem(storeKey(), JSON.stringify(value)); } catch {} };
+  const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+  const nowTime = () => new Date().toTimeString().slice(0, 5);
+  // Current medicines: the patient's prescriptions that were not cancelled, written in the last 120 days.
+  const currentMedicines = () => (DB.prescriptions || [])
+    .filter(rx => rx.patientId === CU?.id && rx.status !== 'cancelled' && Date.now() - Date.parse(rx.createdAt || 0) < 120 * 86400000)
+    .flatMap(rx => (rx.items || []).map((item, index) => ({ key: `${rx.id}:${index}`, drug: item.drug, dose: item.dose, frequency: item.frequency, duration: item.duration })));
+  // "3 times a day" / "3 fois par jour" → suggested times.
+  function suggestedTimes(frequency) {
+    const n = Number((String(frequency || '').match(/(\d+)\s*(x|times|fois)/i) || [])[1]) || (/twice|deux fois/i.test(frequency) ? 2 : /once|une fois/i.test(frequency) ? 1 : 1);
+    return { 1: ['08:00'], 2: ['08:00', '20:00'], 3: ['08:00', '14:00', '20:00'], 4: ['07:00', '12:00', '17:00', '22:00'] }[Math.min(Math.max(n, 1), 4)];
+  }
+  function todaysDoses() {
+    const saved = readStore(), taken = saved.taken?.[today()] || {};
+    return currentMedicines().filter(medicine => saved.plans?.[medicine.key]?.on).flatMap(medicine => saved.plans[medicine.key].times.map(time => ({ ...medicine, time, doseKey: `${medicine.key}@${time}`, taken: !!taken[`${medicine.key}@${time}`] })))
+      .sort((a, b) => a.time.localeCompare(b.time));
+  }
+  function markTaken(doseKey) {
+    const saved = readStore(); saved.taken = saved.taken || {};
+    for (const day of Object.keys(saved.taken)) if (day < new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10)) delete saved.taken[day]; // keep one week
+    (saved.taken[today()] = saved.taken[today()] || {})[doseKey] = new Date().toISOString();
+    writeStore(saved);
+    if (CP === 'med-reminders') renderMedReminders($('pgc')); else document.getElementById('mr-banner')?.remove();
+  }
+  function permissionNote() {
+    if (!('Notification' in window)) return '';
+    if (Notification.permission === 'granted') return `<p class="mu sm">🔔 ${esc(t('mr_allowed'))}</p>`;
+    if (Notification.permission === 'denied') return `<p class="mu sm">${esc(t('mr_blocked'))}</p>`;
+    return `<button type="button" class="btn bs bsm" data-novalidate onclick="HFACarePlus.allowAlerts()">🔔 ${esc(t('mr_allow'))}</button>`;
+  }
+  async function allowAlerts() { try { await Notification.requestPermission(); } catch {} if (CP === 'med-reminders') renderMedReminders($('pgc')); }
+  let planDraft = null;
+  function renderMedReminders(pc, message = '') {
+    $('tbt').textContent = t('mr_title');
+    const medicines = currentMedicines(), saved = readStore(), now = nowTime();
+    planDraft = Object.fromEntries(medicines.map(medicine => [medicine.key, saved.plans?.[medicine.key] ? { ...saved.plans[medicine.key], times: [...saved.plans[medicine.key].times] } : { on: false, times: suggestedTimes(medicine.frequency) }]));
+    const doses = todaysDoses();
+    pc.innerHTML = `<div class="page"><div class="ph"><h2>${esc(t('mr_title'))}</h2><p>${esc(t('mr_intro'))}</p></div>
+      <div class="card mb18"><div class="ch"><div class="ct">${esc(t('mr_today'))}</div>${permissionNote()}</div>
+        ${doses.length ? doses.map(dose => `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--bd)">
+          <code class="code-chip">${esc(dose.time)}</code><div style="flex:1"><div class="bo sm">${esc(dose.drug)} ${esc(dose.dose)}</div><div class="mu sm">${esc(dose.frequency)}</div></div>
+          ${dose.taken ? `<span class="badge bsu">✓ ${esc(t('mr_taken'))}</span>` : `<span class="badge ${dose.time <= now ? 'bwa' : 'bin'}">${esc(dose.time <= now ? t('mr_due') : t('mr_later'))}</span><button type="button" class="btn bp bsm" data-novalidate onclick="HFACarePlus.markTaken('${esc(dose.doseKey)}')">${esc(t('mr_mark'))}</button>`}</div>`).join('') : `<p class="mu sm">${esc(t('mr_nothing_today'))}</p>`}</div>
+      <div class="card"><div class="ct mb12">${esc(t('mr_nav'))}</div>
+        ${medicines.length ? medicines.map(medicine => `<div style="padding:10px 0;border-bottom:1px solid var(--bd)">
+          <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-mr-on="${esc(medicine.key)}" ${planDraft[medicine.key].on ? 'checked' : ''}><span><strong>${esc(medicine.drug)} ${esc(medicine.dose)}</strong> <span class="mu sm">· ${esc(medicine.frequency)} · ${esc(medicine.duration)}</span></span></label>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 0 26px"><span class="mu sm">${esc(t('mr_times'))}:</span>
+            ${planDraft[medicine.key].times.map((time, index) => `<input class="fc" type="time" value="${esc(time)}" data-mr-time="${esc(medicine.key)}" data-index="${index}" style="max-width:120px" aria-label="${esc(t('mr_times'))}">`).join('')}
+            <button type="button" class="btn bgh bsm" data-novalidate data-mr-add="${esc(medicine.key)}">${esc(t('mr_add_time'))}</button></div></div>`).join('')
+          + `<div id="mr-msg" role="status">${message}</div><button type="button" class="btn bp mt8" id="mr-save">${esc(t('mr_save'))}</button><p class="mu sm mt8">${esc(t('mr_device_note'))}</p>`
+          : `<p class="mu sm">${esc(t('mr_none'))}</p>`}</div></div>`;
+    pc.querySelectorAll('[data-mr-on]').forEach(box => box.addEventListener('change', () => { planDraft[box.dataset.mrOn].on = box.checked; }));
+    pc.querySelectorAll('[data-mr-time]').forEach(input => input.addEventListener('change', () => { planDraft[input.dataset.mrTime].times[Number(input.dataset.index)] = input.value; }));
+    pc.querySelectorAll('[data-mr-add]').forEach(button => button.addEventListener('click', () => { const plan = planDraft[button.dataset.mrAdd]; if (plan.times.length < 6) plan.times.push('12:00'); save(false); renderMedReminders(pc); }));
+    const save = (announce = true) => {
+      const value = readStore();
+      value.plans = Object.fromEntries(Object.entries(planDraft).map(([key, plan]) => [key, { on: plan.on, times: [...new Set(plan.times.filter(time => /^\d{2}:\d{2}$/.test(time)))].sort() }]));
+      writeStore(value);
+      if (announce) renderMedReminders(pc, `<div class="alt ao">${esc(t('mr_saved'))}</div>`);
+    };
+    $('mr-save')?.addEventListener('click', () => save(true));
+  }
+  // Every 30 s while the app is open: alert doses that became due in the last 10 minutes (once each).
+  const alerted = new Set();
+  function checkDoses() {
+    if (CU?.role !== 'patient') return;
+    const now = nowTime(), tenAgo = new Date(Date.now() - 10 * 60000).toTimeString().slice(0, 5);
+    const due = todaysDoses().filter(dose => !dose.taken && dose.time <= now && (tenAgo <= now ? dose.time >= tenAgo : true));
+    for (const dose of due) {
+      const id = `${today()}|${dose.doseKey}`;
+      if (alerted.has(id)) continue;
+      alerted.add(id);
+      const text = tf('mr_alert', { drug: dose.drug, dose: dose.dose });
+      if ('Notification' in window && Notification.permission === 'granted') {
+        navigator.serviceWorker?.getRegistration?.().then(registration => registration ? registration.showNotification('HFA SilverStrong', { body: text, tag: id, icon: 'assets/icon-192.png' }) : new Notification('HFA SilverStrong', { body: text })).catch(() => {});
+      }
+    }
+    if (due.length && !document.getElementById('mr-banner') && CP !== 'med-reminders') {
+      const host = $('pgc')?.querySelector('.page') || $('pgc');
+      host?.insertAdjacentHTML('afterbegin', `<div class="alt ai mb18" id="mr-banner" role="status" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1">💊 ${esc(tf('mr_banner', { list: due.map(dose => `${dose.drug} (${dose.time})`).join(', ') }))}</span><button type="button" class="btn bp bsm" data-novalidate onclick="navigate('med-reminders')">${esc(t('mr_title'))}</button></div>`);
+    }
+  }
+  setInterval(checkDoses, 30000);
+
   // Menus and pages
   const addNav = (role, item) => { const section = NAV[role]?.[0]; if (section && !section.items.some(entry => entry.id === item.id)) section.items.push(item); };
   addNav('patient', { id: 'my-readings', l: () => t('vr_nav'), i: 'heart' });
   addNav('doctor', { id: 'home-readings', l: () => t('vr_staff_nav'), i: 'heart' });
   addNav('nurse', { id: 'home-readings', l: () => t('vr_staff_nav'), i: 'heart' });
+  addNav('patient', { id: 'med-reminders', l: () => t('mr_nav'), i: 'clip' });
+  PAGES['med-reminders'] = ['patient'];
+  PAGE_RENDERERS['med-reminders'] = pc => renderMedReminders(pc);
   PAGES['my-readings'] = ['patient'];
   PAGES['home-readings'] = ['doctor', 'nurse'];
   PAGE_RENDERERS['my-readings'] = pc => renderMyReadings(pc);
   PAGE_RENDERERS['home-readings'] = renderStaffReadings;
 
-  window.HFACarePlus = { handles, renderPage, paintSlots, showReadings };
+  window.HFACarePlus = { handles, renderPage, paintSlots, showReadings, markTaken, allowAlerts, checkDoses };
 })();
