@@ -210,6 +210,8 @@ function installClinicalRoutes(app, config, store, authenticated) {
         const triageFields = ['triageCaseId', 'triageLevel', 'triageSummary'];
         if (!switchingToRemote && triageFields.some(field => data[field] !== undefined && data[field] !== current[field])) return refuse('The SLY handover cannot be changed');
         if (!switchingToRemote) data = { ...current, ...data };
+        // Patients may cancel an upcoming appointment; completing or reopening one is for the care team.
+        if (actor.role === 'patient' && data.status !== current.status && !(current.status === 'scheduled' && data.status === 'cancelled')) return refuse('Patients can only cancel an upcoming appointment');
       }
       if (rule.releaseField && actor.id === current.patientId) return refuse('Patients cannot change lab results');
       if (rule.releaseField && data.status !== current.status && actor.id !== current.specialistDoctorId) return refuse('Only the specialist can open or release a result');

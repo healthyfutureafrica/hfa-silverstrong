@@ -191,7 +191,11 @@
   }
   const stop = event => { event.preventDefault(); event.stopImmediatePropagation(); };
 
-  document.addEventListener('click', event => { const button = event.target.closest?.(ACTION + ', [data-confirm]'); if (button) guard(button, event); }, true);
+  // A form's submit button is checked once, when the form submits (below). Checking it on the click as well
+  // marked it busy, and the submit that the same click causes was then cancelled, so the form never sent.
+  // (Buttons with their own onclick still run that handler on the click, so they keep the click check.)
+  const submitsForm = button => !!button.form && button.type === 'submit' && !button.hasAttribute('onclick');
+  document.addEventListener('click', event => { const button = event.target.closest?.(ACTION + ', [data-confirm]'); if (button && !submitsForm(button)) guard(button, event); }, true);
   document.addEventListener('submit', event => { const button = event.submitter || event.target.querySelector('button[type="submit"], .btn.bp'); if (button && !guard(button, event)) stop(event); }, true);
   // Enter in a field often triggers the action directly (e.g. login): check the field's form first.
   document.addEventListener('keydown', event => {

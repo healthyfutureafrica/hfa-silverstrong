@@ -151,7 +151,8 @@
   // A counter on nurses' and doctors' dashboards.
   wrap('renderPage', (original, page) => {
     const result = original(page);
-    if (['nurse', 'doctor'].includes(CU?.role) && online() && page === 'dashboard') {
+    // Not during a Super Admin portal preview: the earnings account belongs to a real nurse or doctor.
+    if (['nurse', 'doctor'].includes(CU?.role) && online() && page === 'dashboard' && !window.PortalAccess?.previewing?.()) {
       apiRequest('/api/v1/earnings/account').then(({ data }) => {
         if (CP !== 'dashboard' || document.getElementById('ea-dash')) return;
         const host = $('pgc')?.querySelector('.page') || $('pgc'), anchor = host?.querySelector('.ph');

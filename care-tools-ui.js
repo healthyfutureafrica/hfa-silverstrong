@@ -227,10 +227,10 @@
     const categories = ['account', 'billing', 'technical', 'care', 'privacy', 'other'];
     pc.innerHTML = `<div class="page"><div class="ph"><h2>${esc(t('ct_support_nav'))}</h2><p>${esc(t('ct_support_intro'))}</p></div>
       ${admin ? '' : `<form class="card mb18" id="ct-ticket-form" novalidate><div class="ct mb12">${esc(t('ct_new_ticket'))}</div>
-        <div class="fg"><label class="fl" for="ct-subject">${esc(t('ct_subject'))}</label><input class="fc" id="ct-subject" maxlength="120"></div>
+        <div class="fg"><label class="fl" for="ct-subject">${esc(t('ct_subject'))}</label><input class="fc" id="ct-subject" required minlength="4" maxlength="120"></div>
         <div class="fr"><div class="fg"><label class="fl" for="ct-cat">${esc(t('ct_category'))}</label><select class="fc" id="ct-cat">${categories.map(c => `<option value="${c}">${esc(t('ct_c_' + c))}</option>`).join('')}</select></div>
           <div class="fg"><label class="fl" for="ct-prio">${esc(t('ct_priority'))}</label><select class="fc" id="ct-prio"><option value="normal">${esc(t('ct_normal'))}</option><option value="high">${esc(t('ct_high'))}</option></select></div></div>
-        <div class="fg"><label class="fl" for="ct-desc">${esc(t('ct_describe'))}</label><textarea class="fc" id="ct-desc" maxlength="4000" rows="3"></textarea></div><div id="ct-ticket-msg"></div>
+        <div class="fg"><label class="fl" for="ct-desc">${esc(t('ct_describe'))}</label><textarea class="fc" id="ct-desc" required minlength="10" maxlength="4000" rows="3"></textarea></div><div id="ct-ticket-msg"></div>
         <button type="submit" class="btn bp">${esc(t('ct_send'))}</button></form>`}
       ${tickets.length ? tickets.map(k => `<div class="card mb12"><div class="ch"><div><div class="ct">${esc(k.subject)}</div><div class="mu sm">${admin && k.user ? `${esc(k.user.name || '')} · ${esc(tv(k.user.role || ''))} · ` : ''}${esc(t('ct_c_' + k.category))} · ${when(k.createdAt)}${k.priority === 'high' ? ' · ' + esc(t('ct_high')) : ''}</div></div>${badge(t('ct_t_' + k.status), k.status === 'resolved' ? 'bsu' : k.status === 'answered' ? 'bwa' : 'bin')}</div>
         ${k.messages.map(m => `<div class="ct-msg ${m.fromSupport ? 'ct-support' : ''}"><strong>${esc(m.fromSupport ? t('ct_hfa') : (admin ? (k.user?.name || '') : t('ct_you')))}</strong> <span class="mu sm">${when(m.at)}</span><p class="sm">${esc(m.text)}</p></div>`).join('')}

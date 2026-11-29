@@ -162,5 +162,6 @@
   // Signing out from a preview or a demo "sign in as" also ends that state.
   function reset() { state.preview = null; state.demoAs = null; window.HFA_IMPERSONATED_BY = null; document.getElementById('access-banner')?.remove(); }
 
-  window.PortalAccess = { preview, confirmSignInAs, signInAs, returnToAdmin, renderPage, renderBanner, active, reset };
+  // previewing(): screens of another portal shown to the Super Admin, without that portal's own account data.
+  window.PortalAccess = { preview, confirmSignInAs, signInAs, returnToAdmin, renderPage, renderBanner, active, reset, previewing: () => !!state.preview };
 })();

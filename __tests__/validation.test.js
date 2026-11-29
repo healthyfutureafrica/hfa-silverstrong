@@ -80,4 +80,20 @@ describe('data entry checks in the browser', () => {
     const { listeners } = load();
     expect(Object.keys(listeners).sort()).toEqual(['change', 'click', 'focusout', 'input', 'keydown', 'submit']);
   });
+
+  test('clicking a form’s submit button sends the form once (the click no longer cancels its own submit)', () => {
+    const { listeners } = load();
+    const scope = { querySelectorAll: () => [], querySelector: () => null, dataset: {}, prepend() {} };
+    const button = { disabled: false, dataset: {}, type: 'submit', form: {}, hasAttribute: () => false, getAttribute: () => null, closest: selector => selector === '.wz' ? null : scope };
+    const event = () => ({ target: { closest: () => button, querySelector: () => button }, submitter: button, preventDefault: jest.fn(), stopImmediatePropagation: jest.fn() });
+    const click = event(), submit = event();
+    listeners.click(click);
+    listeners.submit(submit);
+    expect(click.preventDefault).not.toHaveBeenCalled();
+    expect(submit.preventDefault).not.toHaveBeenCalled();
+    // A second press straight away is still held back, so a request is not sent twice.
+    const again = event();
+    listeners.submit(again);
+    expect(again.preventDefault).toHaveBeenCalled();
+  });
 });

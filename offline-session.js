@@ -225,7 +225,8 @@ globalThis.OfflineSession=OfflineSession;
   Object.assign(T.en,{offline_wiped:'Too many wrong passwords: the offline copy on this device was erased for safety. Connect to the internet to sign in.',offline_device_removed:'The offline copy of your records was removed from this device.'});
   Object.assign(T.fr,{offline_wiped:'Trop de mots de passe incorrects : la copie hors ligne de cet appareil a été effacée par sécurité. Connectez-vous à internet pour vous identifier.',offline_device_removed:'La copie hors ligne de vos dossiers a été supprimée de cet appareil.'});
   // The server secret that unlocks this account's device copy is fetched only while online and signed in.
-  const serverKey=async()=>ApiState.enabled&&!ApiState.offline?(await apiRequest('/api/v1/me/offline-key','GET',undefined,8000)).data?.key||null:null;
+  // Administrator data is never kept offline, so their accounts do not ask (the server would refuse).
+  const serverKey=async()=>ApiState.enabled&&!ApiState.offline&&CU?.role!=='admin'?(await apiRequest('/api/v1/me/offline-key','GET',undefined,8000)).data?.key||null:null;
   const session=new OfflineSession({serverKey}),extras=new Map();
   session.purgeExpired().catch(()=>{});
   const notice=text=>window.dispatchEvent(new CustomEvent('hfa-offline-notice',{detail:text}));

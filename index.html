@@ -1615,6 +1615,8 @@ const T = {
     act_PAYMENT_REQUESTED:'Started a payment', act_PAYMENT_SUCCEEDED:'Payment confirmed', act_PAYMENT_FAILED:'Payment failed', act_MFA_ENABLED:'Turned on two-step sign-in',
     act_ACCOUNT_UPDATED_BY_ADMIN:'Account changed by an administrator', act_ID_DOCUMENT_UPLOADED:'Uploaded identity document', act_UPDATE_HEALTH_PROFILE:'Updated health profile',
     act_BOOK_APPOINTMENT:'Booked an appointment', act_CREATE_APPOINTMENT:'Created an appointment', act_SEND_MESSAGE:'Sent a message', act_UPDATE_SUBSCRIPTION:'Paid for a plan',
+    act_CANCEL_APPOINTMENT:'Cancelled an appointment', cancel_appointment:'Cancel appointment', keep_appointment:'Keep appointment', cancel_reason:'Reason (optional)',
+    cancel_reason_ph:'For example: I am feeling better, or I cannot attend at this time', cancel_paid_note:'You paid for this consultation. To ask for your money back, open Help & support and choose "Payments & plans".',
     privacy_nav:'Privacy & Data Protection', confidentiality_nav:'Confidentiality & Medical Secrecy',
 
     // Topbar page titles
@@ -1985,6 +1987,8 @@ const T = {
     act_PAYMENT_REQUESTED:'Paiement lancé', act_PAYMENT_SUCCEEDED:'Paiement confirmé', act_PAYMENT_FAILED:'Paiement échoué', act_MFA_ENABLED:'Connexion en deux étapes activée',
     act_ACCOUNT_UPDATED_BY_ADMIN:'Compte modifié par un administrateur', act_ID_DOCUMENT_UPLOADED:'Pièce d\'identité téléversée', act_UPDATE_HEALTH_PROFILE:'Profil de santé mis à jour',
     act_BOOK_APPOINTMENT:'Rendez-vous réservé', act_CREATE_APPOINTMENT:'Rendez-vous créé', act_SEND_MESSAGE:'Message envoyé', act_UPDATE_SUBSCRIPTION:'Forfait payé',
+    act_CANCEL_APPOINTMENT:'Rendez-vous annulé', cancel_appointment:'Annuler le rendez-vous', keep_appointment:'Garder le rendez-vous', cancel_reason:'Motif (facultatif)',
+    cancel_reason_ph:'Par exemple : je me sens mieux, ou je ne peux pas venir à cette heure', cancel_paid_note:'Vous avez payé cette consultation. Pour demander un remboursement, ouvrez Aide & support et choisissez « Paiements & forfaits ».',
     privacy_nav:'Confidentialité & Protection des Données', confidentiality_nav:'Secret Médical & Confidentialité',
 
     // Topbar page titles
@@ -3978,10 +3982,30 @@ function aptCard(a) {
     <div class="aac">
       ${a.status==='scheduled'&&[a.patientId,a.doctorId,a.nurseId].includes(CU.id)?`<button class="btn bp bsm" onclick="joinAppointment('${a.id}')">${a.mode==='video'?IC.vid:a.mode==='voice'?IC.phone:IC.send} ${t(a.mode==='video'?'join_video':a.mode==='voice'?'join_call':'open_chat')}</button>`:''}
       ${canRescheduleAppointment(a)?`<button class="btn bs bsm" onclick="showReschedule('${a.id}')">${IC.edit} ${t('reschedule_appointment')}</button>`:''}
-      ${a.status==='scheduled' ? `<button class="btn bp bsm" onclick="completeApt('${a.id}')">${IC.chk} ${t('done')}</button>` : ''}
+      ${a.status==='scheduled'&&CU.role!=='patient' ? `<button class="btn bp bsm" onclick="completeApt('${a.id}')">${IC.chk} ${t('done')}</button>` : ''}
+      ${a.status==='scheduled'&&!a.rescheduleReservation&&[a.patientId,a.doctorId,a.nurseId].includes(CU.id) ? `<button class="btn bd2 bsm" onclick="showCancelApt('${a.id}')">${IC.x} ${t('cancel_appointment')}</button>` : ''}
       ${aptBadge(a.status)}
+      ${a.status==='cancelled'&&a.cancelReason?`<div class="mu sm" style="margin-top:4px">${hx(a.cancelReason)}</div>`:''}
     </div>
   </div>`;
+}
+// Patients and their care team can cancel an upcoming appointment; the other side is told why.
+function showCancelApt(id) {
+  const a=DB.appointments.find(x=>x.id===id); if(!a) return;
+  const other=G(CU.role==='patient'?a.doctorId:a.patientId);
+  openMo(`<div class="mh"><div class="mt2">${t('cancel_appointment')}</div><button class="mc" onclick="closeMo()">${IC.x}</button></div>
+    <p class="sm">${hx(other?.name||'')} · ${hx(a.date)} ${hx(a.time)}</p>
+    <div class="fg mt8"><label class="fl" for="cx-reason">${t('cancel_reason')}</label><textarea class="fc" id="cx-reason" maxlength="300" placeholder="${t('cancel_reason_ph')}"></textarea></div>
+    ${CU.role==='patient'&&a.paymentStatus==='completed'?`<div class="alt ai">${t('cancel_paid_note')}</div>`:''}
+    <div class="mf"><button class="btn bs" onclick="closeMo()">${t('keep_appointment')}</button><button class="btn bd2" onclick="doCancelApt('${a.id}')">${t('cancel_appointment')}</button></div>`);
+}
+function doCancelApt(id) {
+  const a=DB.appointments.find(x=>x.id===id); if(!a||a.status!=='scheduled') return closeMo();
+  a.status='cancelled'; a.cancelledBy=CU.id; a.cancelledAt=new Date().toISOString();
+  a.cancelReason=($('cx-reason')?.value||'').trim().slice(0,300);
+  notifyPatientActivity(a.patientId,'Appointments',{appointmentId:id});
+  log('CANCEL_APPOINTMENT','Appointments');
+  closeMo(); navigate(CP);
 }
 function completeApt(id) {
   const a=DB.appointments.find(x=>x.id===id); if(!a) return;
