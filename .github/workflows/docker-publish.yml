@@ -23,12 +23,8 @@ jobs:
 
       - name: Docker metadata
         id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/${{ github.repository }}
-          tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=sha,format=long
+        # Computed here: docker/metadata-action calls the GitHub API and failed on brief network faults.
+        run: sh scripts/image-tags.sh "" >> "$GITHUB_OUTPUT"
 
       - name: Build image for smoke test
         uses: docker/build-push-action@v6
@@ -106,12 +102,7 @@ jobs:
 
       - name: Backend image metadata
         id: backend-meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/${{ github.repository }}-backend
-          tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=sha,format=long
+        run: sh scripts/image-tags.sh "-backend" >> "$GITHUB_OUTPUT"
 
       - name: Build backend image for smoke test
         uses: docker/build-push-action@v6
