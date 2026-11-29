@@ -1348,6 +1348,18 @@ describe('index.html sanity checks', () => {
     expect(content).toContain("const HFA_CONTACT_EMAIL = 'healthyfutureafrica@gmail.com';");
   });
 
+  test('the app can be installed on a phone like a native app', () => {
+    expect(content).toContain('<link rel="manifest" href="manifest.webmanifest">');
+    expect(content).toContain('<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">');
+    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'manifest.webmanifest'), 'utf8'));
+    expect(manifest.display).toBe('standalone');
+    expect(manifest.start_url).toBe('./');
+    for (const icon of manifest.icons) expect(fs.existsSync(path.join(__dirname, '..', icon.src))).toBe(true);
+    expect(manifest.icons.map(icon => icon.sizes)).toEqual(expect.arrayContaining(['192x192', '512x512']));
+    expect(fs.readFileSync(path.join(__dirname, '..', 'scripts', 'build-static.js'), 'utf8')).toContain("'manifest.webmanifest'");
+    expect(fs.readFileSync(path.join(__dirname, '..', 'Dockerfile'), 'utf8')).toContain('COPY index.html manifest.webmanifest');
+  });
+
   test('app activity is saved on the server and administrators see every registration with its history', () => {
     const logger = content.slice(content.indexOf('const log = (action, resource'), content.indexOf('const auditActionLabel'));
     expect(logger).toContain("apiRequest('/api/v1/activity-log','POST',body)");

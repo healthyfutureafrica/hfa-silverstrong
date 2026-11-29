@@ -1,0 +1,19 @@
+{
+  "name": "HFA SilverStrong",
+  "short_name": "HFA SilverStrong",
+  "description": "Healthy Future Africa telehealth: consult a doctor by video, voice or chat, keep your health records, order medicines and call for emergency help.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#006B3F",
+  "lang": "en",
+  "categories": ["health", "medical"],
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
