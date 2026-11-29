@@ -21,6 +21,7 @@ const { WhatsAppTriage } = require('./whatsapp-triage');
 const { installAiAssistRoutes } = require('./ai-assist');
 const { installClinicalRoutes } = require('./clinical');
 const { installDoctorAvailabilityRoutes } = require('./doctor-availability');
+const { sendDueReminders } = require('./reminders');
 const { Payments, installPaymentRoutes, installPaymentWebhook, mtnConfig, SUBSCRIPTION_XAF } = require('./payments');
 const { installCallRoutes } = require('./calls');
 const { installAccountRecovery } = require('./account-recovery');
@@ -544,6 +545,9 @@ async function start() {
   const paymentWorker = setInterval(() => app.locals.payments.pollDue().catch(() => console.error('Payment status check failed')), 5000);
   paymentWorker.unref();
   setInterval(() => app.locals.earnings.processQueue().catch(() => console.error('Payout queue failed')), 60000).unref();
+  // Appointment reminders 24 h and 1 h before each visit (in-app, plus email when SMTP is set).
+  const reminderMailer = createMailer(config);
+  setInterval(() => sendDueReminders(config, store, reminderMailer).catch(() => console.error('Appointment reminders failed')), 5 * 60000).unref();
   const server = app.listen(config.port, '0.0.0.0', () => {
     console.log(`HFA backend listening on port ${config.port}; WhatsApp delivery ${config.ready ? 'configured' : 'disabled'}`);
   });
