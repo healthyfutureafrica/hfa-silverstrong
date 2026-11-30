@@ -5025,6 +5025,8 @@ function renderSubscriptions(pc) {
   
   if (!CU.demoOnly) tiers.forEach(t_item => {
     const isCurrent = !!sub && sub.tier === t_item.id;
+    // A plan on free trial can still be paid for (to keep it after the trial), even before the profile is complete.
+    const payable = !isCurrent || !!sub.trial;
     const isSelected = !sub && selectedTier === t_item.id;
     const borderColor = isCurrent ? '#667eea' : '#ddd';
     const bgColor = isCurrent ? '#f3f7ff' : '#fff';
@@ -5037,7 +5039,7 @@ function renderSubscriptions(pc) {
       <ul style="list-style:none;padding:12px 0;margin:0;border-top:1px solid #e0e0e0;border-bottom:1px solid #e0e0e0">
         ${t_item.features.map(f => `<li style="padding:6px 0;font-size:13px;display:flex;align-items:center"><span style="margin-right:8px">${IC.chk}</span>${f}</li>`).join('')}
       </ul>
-      ${isCurrent ? `<button class="btn bse bsm w100 mt8" disabled>${t('current_plan')}</button>` : `<button class="btn bp bsm w100 mt8" onclick="upgradeSubscription('${t_item.id}')">${t(`subscribe_${t_item.id}`)}</button>`}
+      ${!payable ? `<button class="btn bse bsm w100 mt8" disabled>${t('current_plan')}</button>` : `<button class="btn bp bsm w100 mt8" onclick="upgradeSubscription('${t_item.id}')">${t(`subscribe_${t_item.id}`)}</button>`}
     </div>`;
   });
   if (!CU.demoOnly) html += `</div><p class="mu sm">${t('subscription_manual_renewal')}</p></div>`;

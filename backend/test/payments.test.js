@@ -150,5 +150,12 @@ test('a new patient pays the subscription at registration and completes the prof
     assert.equal((await app.request('/api/v1/payments', { purpose: 'appointment_reschedule', msisdn: '677000777', idempotencyKey: 'key-first-other-2' }, patient)).status, 403, 'other payments wait for the completed profile');
     store.updateUser(patientId, { profile: { onboardingRequired: false } });
     assert.equal((await app.request('/api/notifications', undefined, patient)).status, 200, 'paid plan plus completed profile opens the portal');
+    // A patient on the free trial can subscribe before completing the profile; other payments still wait.
+    const trialReg = await app.request('/api/auth/register', { name: 'Synthetic Trial Patient', password: 'Synthetic-password-123', role: 'patient', subscriptionTier: 'essential', phone: '+237677000778' });
+    const trialPatient = cookieOf(trialReg), trialId = (await trialReg.json()).user.id;
+    store.updateUser(trialId, { profile: { subscription: { tier: 'essential', status: 'active', trial: true, renewalDate: '2099-12-31', paymentStatus: 'trial' } } });
+    assert.equal(store.user(trialId).onboardingRequired, true);
+    assert.equal((await app.request('/api/v1/payments', { purpose: 'subscription', tier: 'essential', msisdn: '677000778', idempotencyKey: 'key-trial-plan-1' }, trialPatient)).status, 202, 'the trial plan can be paid for before the profile is completed');
+    assert.equal((await app.request('/api/v1/payments', { purpose: 'appointment_reschedule', msisdn: '677000778', idempotencyKey: 'key-trial-other-1' }, trialPatient)).status, 403);
   } finally { await app.close(); store.close(); }
 });
