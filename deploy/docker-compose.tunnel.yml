@@ -9,6 +9,9 @@ services:
     image: cloudflare/cloudflared:2026.11.2
     command: tunnel --no-autoupdate run
     restart: unless-stopped
+    # Shares the app container's network, so the tunnel's route may be http://127.0.0.1:8080 or http://web:8080
+    # (not "localhost": it means the IPv6 address there, where the app does not listen).
+    network_mode: service:web
     depends_on:
       web:
         condition: service_healthy

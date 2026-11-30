@@ -26,7 +26,7 @@ Windows power settings so the computer never sleeps).
    → **Cloudflared** → name `hfa-app` → in the install step, copy the **token** (the long text after
    `--token`; you do not need to install anything shown there).
 2. **Public hostname**: subdomain `app`, domain `healthyfutureafrica.org`, service type **HTTP**,
-   URL **`web:8080`**. Save. Cloudflare creates the DNS record itself.
+   URL **`http://127.0.0.1:8080`** (or `http://web:8080`). Save. Cloudflare creates the DNS record itself.
 3. In `.env` in this folder set:
    ```
    CLOUDFLARE_TUNNEL_TOKEN=<the token>
