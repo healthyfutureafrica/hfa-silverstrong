@@ -3,8 +3,10 @@
 // the clinician of a booked appointment, during its time window, and then forgets them.
 // - Only participants of a scheduled voice or video appointment can signal, only to each other, and only from
 //   15 minutes before the start to 15 minutes after the end (appointment times are Cameroon wall-clock time).
-// - ICE servers: a free public STUN server by default; set TURN_URLS / TURN_USERNAME / TURN_CREDENTIAL to add a
-//   relay for networks where a direct connection is impossible.
+// - ICE servers: a free public STUN server by default. A relay (TURN) carries the call when the two networks cannot
+//   connect directly (common between mobile networks): either Cloudflare's TURN service (free up to 1,000 GB a
+//   month; set CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_API_TOKEN, short-lived credentials are fetched here), or
+//   your own relay with TURN_URLS / TURN_USERNAME / TURN_CREDENTIAL.
 const { z } = require('zod');
 const { rateLimit } = require('express-rate-limit');
 const { unseal } = require('./records');
@@ -19,6 +21,39 @@ function iceServers(env = process.env) {
   const servers = [{ urls: (env.STUN_URLS || 'stun:stun.l.google.com:19302').split(',').map(url => url.trim()).filter(Boolean) }];
   if (env.TURN_URLS && env.TURN_USERNAME && env.TURN_CREDENTIAL) servers.push({ urls: env.TURN_URLS.split(',').map(url => url.trim()), username: env.TURN_USERNAME, credential: env.TURN_CREDENTIAL });
   return servers;
+}
+
+// Cloudflare TURN credentials last CLOUDFLARE_TTL seconds and are reused for an hour, so one request serves many calls.
+const CLOUDFLARE_TTL = 6 * 3600, CLOUDFLARE_REUSE_MS = 3600000;
+let cloudflareCache = { key: '', until: 0, servers: null };
+async function cloudflareTurn(env = process.env, fetcher = fetch, now = Date.now()) {
+  const keyId = env.CLOUDFLARE_TURN_KEY_ID, token = env.CLOUDFLARE_TURN_API_TOKEN;
+  if (!keyId || !token || !/^[A-Za-z0-9_-]+$/.test(keyId)) return null;
+  if (cloudflareCache.key === keyId && cloudflareCache.until > now) return cloudflareCache.servers;
+  try {
+    const response = await fetcher(`https://rtc.live.cloudflare.com/v1/turn/keys/${keyId}/credentials/generate-ice-servers`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ttl: CLOUDFLARE_TTL }), signal: AbortSignal.timeout(5000)
+    });
+    if (!response.ok) throw new Error(`status ${response.status}`);
+    const body = await response.json();
+    const list = (Array.isArray(body.iceServers) ? body.iceServers : [body.iceServers]).filter(item => item && item.urls);
+    // Browsers cannot use port 53, so those addresses are left out (Cloudflare's advice).
+    const servers = list.map(item => ({ ...item, urls: [].concat(item.urls).filter(url => !/:53(\?|$)/.test(url)) })).filter(item => item.urls.length);
+    if (!servers.length) throw new Error('no relay addresses');
+    cloudflareCache = { key: keyId, until: now + CLOUDFLARE_REUSE_MS, servers };
+    return servers;
+  } catch (error) {
+    console.error(`Cloudflare TURN credentials unavailable (${error.message}); calls use direct connections only`);
+    cloudflareCache = { key: keyId, until: now + 60000, servers: null }; // try again in a minute, not on every call
+    return null;
+  }
+}
+
+/** STUN plus every configured relay. */
+async function callIceServers(env = process.env, fetcher = fetch) {
+  const servers = iceServers(env), cloudflare = await cloudflareTurn(env, fetcher);
+  return cloudflare ? [...servers, ...cloudflare] : servers;
 }
 
 function ensureSignalTable(store) {
@@ -52,7 +87,7 @@ function installCallRoutes(app, config, store, authenticated) {
     return { appointment, others: people.filter(id => id !== user.id) };
   }
 
-  app.get('/api/v1/calls/ice', authenticated, carePlan, (request, response) => response.json({ success: true, data: { iceServers: iceServers() }, message: 'OK', timestamp: new Date().toISOString() }));
+  app.get('/api/v1/calls/ice', authenticated, carePlan, async (request, response) => response.json({ success: true, data: { iceServers: await callIceServers() }, message: 'OK', timestamp: new Date().toISOString() }));
 
   app.post('/api/v1/calls/:id/signals', authenticated, carePlan, limit, (request, response) => {
     if (request.impersonator) return response.status(403).json({ error: 'Consultations happen from your own account' });
@@ -81,4 +116,4 @@ function installCallRoutes(app, config, store, authenticated) {
   });
 }
 
-module.exports = { installCallRoutes, iceServers };
+module.exports = { installCallRoutes, iceServers, callIceServers, cloudflareTurn, resetCloudflareTurn: () => { cloudflareCache = { key: '', until: 0, servers: null }; } };

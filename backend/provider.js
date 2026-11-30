@@ -25,6 +25,8 @@ function configuration(env = process.env) {
     aiTriageEnabled: env.AI_ENABLED === 'true' || env.AI_TRIAGE_ENABLED === 'true',
     // Cost control: AI requests per person per day (all AI features together).
     aiDailyLimit: Number(env.AI_DAILY_LIMIT || 30),
+    // Free trial for new patients in days (backend/trial.js); 0 turns it off.
+    patientTrialDays: env.PATIENT_TRIAL_DAYS === undefined || env.PATIENT_TRIAL_DAYS === '' ? 30 : Number(env.PATIENT_TRIAL_DAYS),
     // Email for the Super Admin's backup sign-in codes (see mailer.js).
     smtp: mailConfiguration(env)
   };
@@ -33,6 +35,7 @@ function configuration(env = process.env) {
       !/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(config.language)) throw new Error('Invalid backend URL or provider configuration');
   config.ready = config.enabled && !!(config.token && config.appSecret && config.verifyToken &&
     /^\d+$/.test(config.phoneId) && /^\+?[1-9]\d{7,14}$/.test(config.businessNumber) && /^[a-z0-9_]+$/.test(config.template));
+  if (!Number.isInteger(config.patientTrialDays) || config.patientTrialDays < 0 || config.patientTrialDays > 90) throw new Error('PATIENT_TRIAL_DAYS must be a whole number from 0 to 90');
   if (!Number.isInteger(config.dailyRecipientLimit)||config.dailyRecipientLimit<1||!Number.isInteger(config.dailyTotalLimit)||config.dailyTotalLimit<1) throw new Error('Invalid WhatsApp delivery limits');
   if (config.ready && (!config.origin.startsWith('https://') || new URL(config.loginUrl).origin!==config.origin)) throw new Error('Live WhatsApp delivery requires the same public HTTPS app and login origin');
   return config;

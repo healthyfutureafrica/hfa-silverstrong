@@ -1909,7 +1909,8 @@ const T = {
     subscribe_essential:'Choose Essential', subscribe_standard:'Choose Care', subscribe_premium:'Choose Premium',
     i_in_person:'In-person appointment',
     checkout:'Checkout', billing_address:'Billing Address', pay_now:'Pay Now',
-    trial_ends:'Trial ends', days_remaining:'days remaining',
+    trial_ends:'Trial ends', days_remaining:'days remaining', free_trial:'Free trial',
+    free_trial_note:'Your chosen plan is free until this date. To keep it afterwards, pay for the plan below; your paid month starts when the trial ends.',
     renews_monthly:'Renews monthly', renews_on:'Renews on',
     no_subscriptions:'No active subscriptions', expired:'Expired',
     reactivate:'Reactivate', active_subscription:'Active Subscription',
@@ -2283,7 +2284,8 @@ const T = {
     subscribe_essential:'Choisir Essentiel', subscribe_standard:'Choisir Accompagnement', subscribe_premium:'Choisir Premium',
     i_in_person:'Rendez-vous en personne',
     checkout:'Passer la Commande', billing_address:'Adresse de Facturation', pay_now:'Payer Maintenant',
-    trial_ends:'L\'essai se termine', days_remaining:'jours restants',
+    trial_ends:'L\'essai se termine', days_remaining:'jours restants', free_trial:'Essai gratuit',
+    free_trial_note:'Le forfait choisi est gratuit jusqu’à cette date. Pour le garder ensuite, payez le forfait ci-dessous ; le mois payé commence à la fin de l’essai.',
     renews_monthly:'Renouvellement mensuel', renews_on:'Renouvellement le',
     no_subscriptions:'Aucun abonnement actif', expired:'Expiré',
     reactivate:'Réactiver', active_subscription:'Abonnement Actif',
@@ -4991,8 +4993,9 @@ function renderSubscriptions(pc) {
           <div style="font-size:12px;opacity:0.8">/${t('month')}</div>
         </div>
       </div>
-      <div style="font-size:13px;opacity:0.9">${t('subscription_status')}: <strong>${t('active_subscription')}</strong></div>
-      <div style="font-size:13px;opacity:0.9;margin-top:4px">${t('renewal_date')}: <strong>${sub.renewalDate}</strong></div>
+      <div style="font-size:13px;opacity:0.9">${t('subscription_status')}: <strong>${sub.trial?t('free_trial'):t('active_subscription')}</strong></div>
+      <div style="font-size:13px;opacity:0.9;margin-top:4px">${sub.trial?t('trial_ends'):t('renewal_date')}: <strong>${sub.renewalDate}</strong></div>
+      ${sub.trial?`<div style="font-size:12px;opacity:0.85;margin-top:6px">${t('free_trial_note')}</div>`:''}
       <div style="font-size:12px;opacity:0.85;margin-top:6px">${t('subscription_manual_renewal')}</div>
     </div>`;
   } else if (!CU.demoOnly) {

@@ -24,6 +24,7 @@ const { installClinicalRoutes } = require('./clinical');
 const { installDoctorAvailabilityRoutes } = require('./doctor-availability');
 const { sendDueReminders } = require('./reminders');
 const { Payments, installPaymentRoutes, installPaymentWebhook, mtnConfig, SUBSCRIPTION_XAF } = require('./payments');
+const { trialSubscription, grantTrialsToUnpaid } = require('./trial');
 const { installCallRoutes } = require('./calls');
 const { installAccountRecovery } = require('./account-recovery');
 const { installNotifyRoutes } = require('./notify');
@@ -118,6 +119,7 @@ async function bootstrap(config, store) {
 }
 
 function createApp(config, store, provider) {
+  const trialDays = Number(config.patientTrialDays) || 0;
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : false);
@@ -287,7 +289,7 @@ function createApp(config, store, provider) {
     try {
       if (taken()) { const error = taken(); store.db.exec('ROLLBACK'); return response.status(409).json({ error }); }
       user = store.createUser({ ...account, profile: { ...profile(input), onboardingRequired: true,
-        ...(input.role === 'patient' ? { subscription: { tier: subscriptionTier, status: 'pending_payment', amount: SUBSCRIPTION_XAF[subscriptionTier], currency: 'XAF', monthlyVisitsAllowed: subscriptionTier === 'premium' ? 1 : 0, paymentStatus: 'due' } } : {}),
+        ...(input.role === 'patient' ? { subscription: trialDays > 0 ? trialSubscription(subscriptionTier, trialDays) : { tier: subscriptionTier, status: 'pending_payment', amount: SUBSCRIPTION_XAF[subscriptionTier], currency: 'XAF', monthlyVisitsAllowed: subscriptionTier === 'premium' ? 1 : 0, paymentStatus: 'due' } } : {}),
         ...(input.preferredLanguage ? { preferredLanguage: input.preferredLanguage } : {}),
         ...(idDocument ? { idDocumentType: input.idDocumentType, idDocument, idVerificationStatus: 'pending' } : {}),
         ...(vaccinationDocument ? { vaccinationDocument } : {}), ...(health ? { registrationCompletedAt: new Date().toISOString() } : {}) } }, passwordHash, input.role === 'patient' ? 'active' : 'pending_approval');
@@ -295,7 +297,7 @@ function createApp(config, store, provider) {
       if (vaccinationDocument) saveEncryptedFile(config, store, user.id, vaccinationDocument.id, { fileName: vaccinationDocument.fileName, category: 'Vaccination record', notes: 'Uploaded at registration', relatedApptId: '' }, vaccination.bytes, vaccination.mime);
       if (health) saveHealthRecord(config, store, user.id, recordWithConsentTimes(health));
       if (application) recordApplication(store, user.id, application);
-      store.audit(user.id, 'ACCOUNT_REGISTERED', { targetId: user.id, details: { role: user.role, ...(input.role === 'patient' ? { plan: subscriptionTier } : {}) }, ip: request.ip });
+      store.audit(user.id, 'ACCOUNT_REGISTERED', { targetId: user.id, details: { role: user.role, ...(input.role === 'patient' ? { plan: subscriptionTier, ...(trialDays > 0 ? { freeTrialDays: trialDays } : {}) } : {}) }, ip: request.ip });
       store.db.exec('COMMIT');
     } catch (error) { store.db.exec('ROLLBACK'); throw error; }
     startSession(response, user);
@@ -547,6 +549,8 @@ async function start() {
   await bootstrap(config, store);
   const retired = retireDemoAccounts(store);
   if (retired) console.log(`Retired ${retired} demo account(s) left by an earlier version`);
+  const trials = grantTrialsToUnpaid(store, config.patientTrialDays);
+  if (trials) console.log(`Started the free trial for ${trials} patient(s) who registered earlier and had not paid`);
   const provider = new MetaProvider(config, store);
   // SLY Triage answers people who write to the HFA WhatsApp number (free replies; no separate bot service).
   const whatsappTriage = new WhatsAppTriage(config, store);
