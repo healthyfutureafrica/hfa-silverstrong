@@ -25,6 +25,7 @@ const { installDoctorAvailabilityRoutes } = require('./doctor-availability');
 const { sendDueReminders } = require('./reminders');
 const { Payments, installPaymentRoutes, installPaymentWebhook, mtnConfig, SUBSCRIPTION_XAF } = require('./payments');
 const { trialSubscription, grantTrialsToUnpaid } = require('./trial');
+const { installCoverageRoutes } = require('./coverage');
 const { installCallRoutes } = require('./calls');
 const { installAccountRecovery } = require('./account-recovery');
 const { installNotifyRoutes } = require('./notify');
@@ -177,11 +178,13 @@ function createApp(config, store, provider) {
     const emergencyRoute = user.role === 'patient' && request.path.startsWith('/api/v1/sos');
     // Help & support stays reachable for patients who have not paid (billing problems are a common reason to ask).
     const supportRoute = user.role === 'patient' && request.path.startsWith('/api/v1/support');
+    // Government (CSU) and insurer cover never depends on an HFA plan.
+    const coverageRoute = user.role === 'patient' && request.path.startsWith('/api/v1/coverage');
     if (user.status !== 'active' && !completionRoute) return response.status(403).json({ error: 'Complete your profile and required reviews before using the portal' });
     // New patients pay their subscription first and complete the profile afterwards.
     const firstSubscriptionPayment = user.role === 'patient' && !paidSubscription && paymentRoute;
     if (user.onboardingRequired && !completionRoute && !emergencyRoute && !firstSubscriptionPayment) return response.status(403).json({ error: 'Complete your profile and required reviews before using the portal' });
-    if (user.role === 'patient' && !paidSubscription && !completionRoute && !paymentRoute && !emergencyRoute && !supportRoute) {
+    if (user.role === 'patient' && !paidSubscription && !completionRoute && !paymentRoute && !emergencyRoute && !supportRoute && !coverageRoute) {
       return response.status(403).json({ error: 'Choose and pay for a patient subscription before using the portal', code: 'subscription_required' });
     }
     request.user = user;
@@ -234,6 +237,7 @@ function createApp(config, store, provider) {
   const security = installAccountSecurity(app, config, store, authenticated, { authLimit, startSession, sessionPayload, cookieToken, mailer: createMailer(config) });
   installAccountRecovery(app, store, authenticated, admin, { authLimit, passwordProblem });
   installFamilyRoutes(app, config, store, authenticated, { cookieToken, sessionPayload });
+  installCoverageRoutes(app, config, store, authenticated, admin, app.locals.payments);
   installNotifyRoutes(app, config, store, authenticated);
   installDoctorPhotoRoutes(app, config, store, authenticated, admin);
   installHubStats(app, store, authenticated, admin);

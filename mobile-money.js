@@ -28,6 +28,7 @@
     const body = { purpose: request.purpose, msisdn, idempotencyKey: request.id.replace(/[^A-Za-z0-9_-]/g, '').padEnd(8, '0').slice(0, 64) };
     if (request.purpose === 'subscription') body.tier = request.metadata.tier;
     if (['consultation_fee', 'nurse_home_visit'].includes(request.purpose)) body.targetId = request.payeeId;
+    if (request.purpose === 'coverage_contribution') body.targetId = String(request.metadata.coverageId);
     if (request.metadata.appointmentId) body.details = { appointmentId: String(request.metadata.appointmentId) };
     return body;
   }

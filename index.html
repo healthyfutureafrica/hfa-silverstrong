@@ -3755,7 +3755,7 @@ function buildSidebar() {
   const subscriptionOnly = setupPage==='subscriptions';
   $('sb-security').classList.toggle('hid',profileOnly||subscriptionOnly);
   const nav = profileOnly ? [{s:'',items:[{id:'complete-profile',l:()=>t('profile_completion_title'),i:'user'}]}]
-    : subscriptionOnly ? [{s:'',items:[{id:'subscriptions',l:()=>t('subscriptions'),i:'shield'}]}] : (NAV[r]||[]).map(sec => ({
+    : subscriptionOnly ? [{s:'',items:[{id:'subscriptions',l:()=>t('subscriptions'),i:'shield'},...(typeof HFACoverage!=='undefined'?[{id:'my-coverage',l:()=>t('cov_nav'),i:'shield'}]:[])]}] : (NAV[r]||[]).map(sec => ({
     s: sec.s,
     items: sec.items.filter(item => !['mgr-a','portal-access'].includes(item.id) || isSuperAdmin(CU))
   })).filter(sec => sec.items.length);
@@ -3788,7 +3788,8 @@ function renderBottomNav() {
 
 function navigate(page) {
   const setupPage = requiredSetupPage();
-  if (setupPage) page = setupPage;
+  // Government (CSU) and insurer cover stays open to patients without an HFA plan.
+  if (setupPage && !(setupPage==='subscriptions' && page==='my-coverage')) page = setupPage;
   CP = page;
   document.querySelectorAll('.ni').forEach(el=>el.classList.remove('active'));
   const el = $('ni-'+page); if (el) el.classList.add('active');
@@ -3881,6 +3882,7 @@ function renderPage(page) {
   if (page==='facilities' && r==='admin' && typeof HFAFacilities!=='undefined') return HFAFacilities.renderRegister(pc);
   if (typeof HFANurses!=='undefined' && HFANurses.handles(page, r)) return HFANurses.renderPage(page, pc);
   if (typeof HFACarePlus!=='undefined' && HFACarePlus.handles(page, r)) return HFACarePlus.renderPage(page, pc);
+  if (typeof HFACoverage!=='undefined' && HFACoverage.handles(page, r)) return HFACoverage.renderPage(page, pc);
   if (typeof HFADispatch!=='undefined' && HFADispatch.handles(page, r)) return HFADispatch.renderPage(page, pc);
   if (typeof HFACareTools!=='undefined' && HFACareTools.handles(page, r)) return HFACareTools.renderPage(page, pc);
   if (typeof HFAEarnings!=='undefined' && HFAEarnings.handles(page, r)) return HFAEarnings.renderPage(page, pc);
@@ -6035,6 +6037,7 @@ window.addEventListener('load',()=>{
 <script src="nurse-workforce.js"></script>
 <script src="earnings.js"></script>
 <script src="care-plus.js"></script>
+<script src="coverage-ui.js"></script>
 <script src="validation.js"></script>
 <script src="offline.js"></script>
 </body>

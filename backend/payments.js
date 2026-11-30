@@ -20,7 +20,9 @@ const DEFAULT_HOME_VISIT_USD = 10;
 const TIMEOUT_MS = 10 * 60 * 1000; // the payer has 10 minutes to approve on their phone
 const POLL_BACKOFF_SECONDS = [5, 10, 20, 30, 60];
 const MAX_NOT_FOUND = 4;
-const PURPOSES = ['consultation_fee', 'subscription', 'nurse_home_visit', 'appointment_reschedule'];
+const PURPOSES = ['consultation_fee', 'subscription', 'nurse_home_visit', 'appointment_reschedule', 'coverage_contribution'];
+// Charged in XAF at the price set by the scheme (CSU contribution or insurer premium, see coverage.js).
+const XAF_PURPOSES = ['subscription', 'coverage_contribution'];
 
 function mtnConfig(env = process.env) {
   const config = {
@@ -67,6 +69,7 @@ class Payments {
       if (!SUBSCRIPTION_XAF[tier]) throw Object.assign(new Error('Choose one of the paid monthly plans'), { status: 400 });
       return SUBSCRIPTION_XAF[tier] / USD_TO_XAF;
     }
+    if (purpose === 'coverage_contribution') { if (!this.coverage) throw Object.assign(new Error('Coverage is not available'), { status: 503 }); return this.coverage.priceXaf(payer, targetId) / USD_TO_XAF; }
     if (purpose === 'appointment_reschedule') return RESCHEDULE_USD;
     const target = targetId && this.store.user(targetId);
     if (purpose === 'consultation_fee') { if (target?.role !== 'doctor' || !(target.consultationFee > 0)) throw Object.assign(new Error('This doctor has no consultation fee'), { status: 400 }); return target.consultationFee; }
@@ -88,10 +91,10 @@ class Payments {
     }
     const msisdn = normaliseMsisdn(input.msisdn, { sandbox: this.sandbox });
     if (!msisdn) throw Object.assign(new Error('Enter a valid MTN Mobile Money number, for example 6 7X XX XX XX'), { status: 400 });
-    if (input.purpose === 'subscription' && this.mtn.currency !== 'XAF') throw Object.assign(new Error('Subscriptions can only be charged in XAF'), { status: 503 });
+    if (XAF_PURPOSES.includes(input.purpose) && this.mtn.currency !== 'XAF') throw Object.assign(new Error('Subscriptions and health coverage can only be charged in XAF'), { status: 503 });
     const usd = this.priceUsd(payer, input);
-    const amount = input.purpose === 'subscription' ? SUBSCRIPTION_XAF[input.tier] : Math.round(usd * USD_TO_XAF);
-    const currency = input.purpose === 'subscription' ? 'XAF' : this.mtn.currency;
+    const amount = input.purpose === 'subscription' ? SUBSCRIPTION_XAF[input.tier] : input.purpose === 'coverage_contribution' ? this.coverage.priceXaf(payer, input.targetId) : Math.round(usd * USD_TO_XAF);
+    const currency = XAF_PURPOSES.includes(input.purpose) ? 'XAF' : this.mtn.currency;
     const id = randomUUID(), reference = randomUUID(), now = Date.now();
     const sealed = seal(this.config, `payment-msisdn:${id}`, Buffer.from(msisdn));
     this.store.db.prepare(`INSERT INTO payments (id,payer_id,purpose,target_id,details,amount,currency,usd,provider,provider_reference,idempotency_key,msisdn_nonce,msisdn_encrypted,msisdn_tag,status,created_at,expires_at,next_poll_at)
@@ -125,6 +128,7 @@ class Payments {
         this.store.updateUser(row.payer_id, { profile: { subscription: { tier: row.target_id, status: 'active', startDate: start.toISOString().slice(0, 10), renewalDate: renewal.toISOString().slice(0, 10),
           monthlyVisitsAllowed: row.target_id === 'premium' ? 1 : 0, amount: row.amount, currency: row.currency, paymentId: id, paymentStatus: 'completed' } } });
       }
+      if (changed && status === 'successful' && row.purpose === 'coverage_contribution' && this.coverage) this.coverage.paid(row);
       if (changed) this.store.audit(row.payer_id, status === 'successful' ? 'PAYMENT_SUCCEEDED' : 'PAYMENT_FAILED', { targetId: row.payer_id, details: { paymentId: id, purpose: row.purpose, reason: fields.failureReason || null } });
       this.store.db.exec('COMMIT');
     } catch (error) { this.store.db.exec('ROLLBACK'); throw error; }
@@ -195,7 +199,8 @@ function installPaymentRoutes(app, config, store, authenticated, payments) {
       && ['essential', 'standard', 'premium', 'basic'].includes(subscription.tier)
       && typeof subscription.renewalDate === 'string'
       && subscription.renewalDate >= new Date().toISOString().slice(0, 10);
-    if (!hasCurrentPlan && input.purpose !== 'subscription') {
+    // Government and insurer cover does not depend on an HFA plan.
+    if (!hasCurrentPlan && !XAF_PURPOSES.includes(input.purpose)) {
       return response.status(403).json({ error: 'Choose and pay for a patient subscription before making other payments', code: 'subscription_required' });
     }
     try {
