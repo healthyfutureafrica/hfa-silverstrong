@@ -37,6 +37,8 @@ Windows power settings so the computer never sleeps).
    ```sh
    docker compose -f docker-compose.yml -f deploy/docker-compose.tunnel.yml up -d --build
    ```
+   Always start everything with this command. The tunnel uses the app container's network, so rebuilding only
+   `web` leaves the tunnel serving the old version; if that happens, run it again with `--force-recreate tunnel`.
 5. Open `https://app.healthyfutureafrica.org`. From then on use that address on this computer too
    (`http://localhost:8080` refuses sign-in once the public address is set).
 
