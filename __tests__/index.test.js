@@ -1468,4 +1468,9 @@ describe('index.html sanity checks', () => {
     expect(content).toContain('id="fh-lang"');
     expect(content).toContain('id="slb-pick"');
   });
+
+  test('patients completing their profile can still open Subscriptions and Health coverage', () => {
+    expect(content).toContain("(setupPage==='complete-profile' && CU.role==='patient') ? ['subscriptions','my-coverage']");
+    expect(content).toContain("...(r==='patient'?[{id:'subscriptions',l:()=>t('subscriptions'),i:'go'},...coverageItem]:[])");
+  });
 });

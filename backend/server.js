@@ -183,7 +183,10 @@ function createApp(config, store, provider) {
     if (user.status !== 'active' && !completionRoute) return response.status(403).json({ error: 'Complete your profile and required reviews before using the portal' });
     // New patients pay their subscription first and complete the profile afterwards.
     const firstSubscriptionPayment = user.role === 'patient' && !paidSubscription && paymentRoute;
-    if (user.onboardingRequired && !completionRoute && !emergencyRoute && !firstSubscriptionPayment) return response.status(403).json({ error: 'Complete your profile and required reviews before using the portal' });
+    // Patients can see and change their plan and their health coverage while their profile is still being completed.
+    const setupPayment = request.method === 'GET' || ['subscription', 'coverage_contribution'].includes(request.body?.purpose);
+    const patientSetupRoute = user.role === 'patient' && (paymentRoute && setupPayment || coverageRoute);
+    if (user.onboardingRequired && !completionRoute && !emergencyRoute && !firstSubscriptionPayment && !patientSetupRoute) return response.status(403).json({ error: 'Complete your profile and required reviews before using the portal' });
     if (user.role === 'patient' && !paidSubscription && !completionRoute && !paymentRoute && !emergencyRoute && !supportRoute && !coverageRoute) {
       return response.status(403).json({ error: 'Choose and pay for a patient subscription before using the portal', code: 'subscription_required' });
     }

@@ -110,3 +110,14 @@ test('insurers: an administrator adds a partner, patients apply with consent, pa
     assert.equal((await (await patient(`/api/v1/coverage/applications/${csu.id}/withdraw`, {})).json()).data.membership.status, 'withdrawn');
   } finally { await new Promise(resolve => server.close(resolve)); store.close(); }
 });
+
+test('a patient still completing their profile can open their plan and their health coverage, but not the rest of the portal', async () => {
+  const { store, server, as } = await setup();
+  try {
+    const trial = { tier: 'essential', status: 'active', trial: true, renewalDate: '2099-12-31', paymentStatus: 'trial' };
+    const fresh = as(store.createUser({ name: 'Synthetic New', email: 'new-cov@example.invalid', role: 'patient', profile: { onboardingRequired: true, subscription: trial } }, 'x', 'active'));
+    assert.equal((await fresh('/api/v1/coverage')).status, 200);
+    assert.equal((await fresh('/api/v1/payments/options')).status, 200);
+    assert.equal((await fresh('/api/notifications')).status, 403);
+  } finally { await new Promise(resolve => server.close(resolve)); store.close(); }
+});

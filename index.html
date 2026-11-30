@@ -3768,8 +3768,9 @@ function buildSidebar() {
   const profileOnly = setupPage==='complete-profile';
   const subscriptionOnly = setupPage==='subscriptions';
   $('sb-security').classList.toggle('hid',profileOnly||subscriptionOnly);
-  const nav = profileOnly ? [{s:'',items:[{id:'complete-profile',l:()=>t('profile_completion_title'),i:'user'}]}]
-    : subscriptionOnly ? [{s:'',items:[{id:'subscriptions',l:()=>t('subscriptions'),i:'shield'},...(typeof HFACoverage!=='undefined'?[{id:'my-coverage',l:()=>t('cov_nav'),i:'shield'}]:[])]}] : (NAV[r]||[]).map(sec => ({
+  const coverageItem = typeof HFACoverage!=='undefined' ? [{id:'my-coverage',l:()=>t('cov_nav'),i:'shield'}] : [];
+  const nav = profileOnly ? [{s:'',items:[{id:'complete-profile',l:()=>t('profile_completion_title'),i:'user'},...(r==='patient'?[{id:'subscriptions',l:()=>t('subscriptions'),i:'go'},...coverageItem]:[])]}]
+    : subscriptionOnly ? [{s:'',items:[{id:'subscriptions',l:()=>t('subscriptions'),i:'shield'},...coverageItem]}] : (NAV[r]||[]).map(sec => ({
     s: sec.s,
     items: sec.items.filter(item => !['mgr-a','portal-access'].includes(item.id) || isSuperAdmin(CU))
   })).filter(sec => sec.items.length);
@@ -3803,7 +3804,9 @@ function renderBottomNav() {
 function navigate(page) {
   const setupPage = requiredSetupPage();
   // Government (CSU) and insurer cover stays open to patients without an HFA plan.
-  if (setupPage && !(setupPage==='subscriptions' && page==='my-coverage')) page = setupPage;
+  // A patient completing their profile can still open their plan and their health coverage.
+  const setupExtras = setupPage==='subscriptions' ? ['my-coverage'] : (setupPage==='complete-profile' && CU.role==='patient') ? ['subscriptions','my-coverage'] : [];
+  if (setupPage && !setupExtras.includes(page)) page = setupPage;
   CP = page;
   document.querySelectorAll('.ni').forEach(el=>el.classList.remove('active'));
   const el = $('ni-'+page); if (el) el.classList.add('active');
