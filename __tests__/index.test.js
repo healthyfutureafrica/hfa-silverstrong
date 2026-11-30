@@ -1348,6 +1348,13 @@ describe('index.html sanity checks', () => {
     expect(content).toContain("const HFA_CONTACT_EMAIL = 'healthyfutureafrica@gmail.com';");
   });
 
+  test('a refused sign-up says why where the person is looking (not off-screen above the form)', () => {
+    expect(content).toContain("box.scrollIntoView?.({block:'center',behavior:'smooth'});");
+    expect(content).toContain('} catch(error) { amsg(registrationProblem(error)); }');
+    expect(content).not.toContain("$('amsg').textContent=");
+    expect(content).toContain("exists_hint:'Each email and phone number can have only one account");
+  });
+
   test('the app can be installed on a phone like a native app', () => {
     expect(content).toContain('<link rel="manifest" href="manifest.webmanifest">');
     expect(content).toContain('<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">');

@@ -1583,7 +1583,8 @@ const T = {
     pc_school:'Nursing school', pc_graduation:'Year of graduation', pc_supervisor_name:'Supervisor full name', pc_supervisor_position:'Supervisor position', pc_supervisor_institution:'Supervisor institution', pc_supervisor_phone:'Supervisor phone', pc_supervisor_email:'Supervisor email (optional)',
     pc_select:'Select…', pc_license:'Professional licence number',
     password_short:'Password must be at least 6 characters.',
-    email_exists:'An account with this email already exists.',
+    email_exists:'An account with this email already exists.', phone_exists:'An account with this phone number already exists.',
+    exists_hint:'Each email and phone number can have only one account: sign in, or use a different email or phone.', sign_in_instead:'Sign in instead',
     reg_success:'Registration successful! You can now sign in.',
     select:'Select...', gm:'General Medicine', cardiology:'Cardiology',
     choose_doctor:'Choose a Doctor', no_doctors_available:'No doctors are available right now.',
@@ -1956,7 +1957,8 @@ const T = {
     pc_school:'École de soins infirmiers', pc_graduation:'Année de diplôme', pc_supervisor_name:'Nom complet du superviseur', pc_supervisor_position:'Poste du superviseur', pc_supervisor_institution:'Établissement du superviseur', pc_supervisor_phone:'Téléphone du superviseur', pc_supervisor_email:'E-mail du superviseur (facultatif)',
     pc_select:'Choisir…', pc_license:'Numéro de licence professionnelle',
     password_short:'Le mot de passe doit contenir au moins 6 caractères.',
-    email_exists:'Un compte avec cet email existe déjà.',
+    email_exists:'Un compte avec cet email existe déjà.', phone_exists:'Un compte avec ce numéro de téléphone existe déjà.',
+    exists_hint:'Chaque email et chaque numéro ne peuvent avoir qu’un seul compte : connectez-vous, ou utilisez un autre email ou numéro.', sign_in_instead:'Se connecter',
     reg_success:'Inscription réussie ! Vous pouvez maintenant vous connecter.',
     select:'Sélectionner...', gm:'Médecine Générale', cardiology:'Cardiologie',
     choose_doctor:'Choisir un Médecin', no_doctors_available:'Aucun médecin n\'est disponible pour le moment.',
@@ -2944,11 +2946,11 @@ async function backendLogin(email, password) {
     if (data.user.mfaEnabled || data.user.demoOnly || !ApiState.requireMfa) await HFAOffline.afterOnlineLogin(data.user,password);
     goApp();
   } catch(error) {
-    if (error.status) { $('amsg').textContent=error.message; return; }
+    if (error.status) { amsgText(error.message); return; }
     const isDemo=WEB_DEMO_USERS.some(user=>user.demoOnly&&[user.email,user.phone].filter(Boolean).some(value=>value.toLowerCase()===email.toLowerCase()));
-    if (ApiState.requireMfa&&!isDemo) { $('amsg').textContent=t('sec_offline_mfa'); return; }
+    if (ApiState.requireMfa&&!isDemo) { amsgText(t('sec_offline_mfa')); return; }
     try { await HFAOffline.offlineLogin(email,password); $('lp').value=''; goApp(); }
-    catch(offlineError) { $('amsg').textContent=offlineError.message; }
+    catch(offlineError) { amsgText(offlineError.message); }
   }
   finally { ApiState.busy=false; const button=document.querySelector('#fl > .btn.bp'); if (button && button.dataset.label) { button.disabled=false; button.textContent=button.dataset.label; delete button.dataset.label; } }
 }
@@ -2968,7 +2970,7 @@ async function backendRegister(localUser) {
     $('rpa').value='';
     if (queued) { swtTab('login'); $('le').value=localUser.email; amsg(t('offline_registration_queued'),'i'); }
     else { installBackendSession(data,localUser); if (data.user.mfaEnabled||data.user.demoOnly||!ApiState.requireMfa) await HFAOffline.afterOnlineLogin(data.user,localUser.password); goApp(); }
-  } catch(error) { $('amsg').textContent=error.message; }
+  } catch(error) { amsg(registrationProblem(error)); }
   finally { ApiState.busy=false; }
 }
 async function backendAdminUpdate(id, patch) {
@@ -3600,7 +3602,19 @@ function updateAuthLayout(tab) {
 
 function tpw(id) { const e=$(id); e.type = e.type==='password' ? 'text' : 'password'; }
 
-function amsg(txt, type='e') { $('amsg').innerHTML=`<div class="alt ${type==='e'?'ae':type==='o'?'ao':'ai'}">${txt}</div>`; }
+// Sign-in and sign-up messages sit above the form: bring them into view (on phones the button is far below).
+function amsg(txt, type='e') {
+  const box=$('amsg');
+  box.innerHTML=`<div class="alt ${type==='e'?'ae':type==='o'?'ao':'ai'}" role="${type==='e'?'alert':'status'}">${txt}</div>`;
+  box.scrollIntoView?.({block:'center',behavior:'smooth'});
+}
+const amsgText = text => amsg(hx(text));
+// A sign-up refused because the email or phone already has an account: say so and offer to sign in.
+function registrationProblem(error) {
+  if (error.status!==409) return hx(error.message);
+  const phone=/phone/i.test(error.message);
+  return `${hx(t(phone?'phone_exists':'email_exists'))} ${hx(t('exists_hint'))} <a href="#" class="alk" onclick="event.preventDefault();swtTab('login')">${hx(t('sign_in_instead'))}</a>`;
+}
 
 function doLogin() {
   if (ApiState.loading) { ApiState.ready.then(()=>doLogin()); return; }
