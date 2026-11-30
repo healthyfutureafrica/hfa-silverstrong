@@ -20,6 +20,13 @@ describe('ambulance dispatch screens', () => {
     expect(ui).toContain("{ id: 'fleet'");
   });
 
+  test('pressing SOS sends the request by itself after a short countdown that can be stopped', () => {
+    expect(ui).toContain('const COUNTDOWN_S = 5;');
+    expect(ui).toContain("document.getElementById('ds-send').addEventListener('click', () => send());\n      countdown();");
+    expect(ui).toContain("stop(); send();");
+    expect(ui).toContain("ds_stop: 'Stop — do not send'");
+  });
+
   test('keep the emergency number one tap away and promise only what is true', () => {
     expect(ui).toContain('const callButton = ()');
     expect(ui).toContain("ds_eta_wait: 'Time of arrival is shown once a crew accepts.'");

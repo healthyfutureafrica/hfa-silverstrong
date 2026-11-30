@@ -11,7 +11,7 @@
     ambulance: 'Ambulance crew',
     ds_sos: 'SOS', ds_sos_title: 'Emergency — request an ambulance',
     ds_sos_body: 'HFA will send your location to the nearest on-duty ambulance crew. Your doctor and nurse are told. If anyone may be in immediate danger, call the emergency number now as well.',
-    ds_send: 'Request an ambulance now', ds_call: 'Call', ds_locating: 'Getting your location…',
+    ds_send: 'Request an ambulance now', ds_auto_send: 'Sending your ambulance request in {n} s…', ds_stop: 'Stop — do not send', ds_call: 'Call', ds_locating: 'Getting your location…',
     ds_need_gps: 'Your location is needed to send an ambulance. Allow location access, or call the emergency number now.',
     ds_offline: 'You are offline, so HFA cannot reach an ambulance crew. Call the emergency number now, or use a saved hospital ambulance contact below.',
     ds_no_server: 'Ambulance requests need the HFA account server. Call the emergency number now, or find a hospital ambulance contact below.',
@@ -44,7 +44,7 @@
     ambulance: 'Équipage d’ambulance',
     ds_sos: 'SOS', ds_sos_title: 'Urgence — demander une ambulance',
     ds_sos_body: 'HFA envoie votre position à l’équipage d’ambulance en service le plus proche. Votre médecin et votre infirmier sont prévenus. En cas de danger immédiat, appelez aussi le numéro d’urgence maintenant.',
-    ds_send: 'Demander une ambulance maintenant', ds_call: 'Appeler', ds_locating: 'Localisation en cours…',
+    ds_send: 'Demander une ambulance maintenant', ds_auto_send: 'Envoi de votre demande d’ambulance dans {n} s…', ds_stop: 'Arrêter — ne pas envoyer', ds_call: 'Appeler', ds_locating: 'Localisation en cours…',
     ds_need_gps: 'Votre position est nécessaire pour envoyer une ambulance. Autorisez la localisation ou appelez le numéro d’urgence maintenant.',
     ds_offline: 'Vous êtes hors ligne : HFA ne peut pas joindre d’équipage. Appelez le numéro d’urgence ou utilisez un contact d’ambulance hospitalière enregistré ci-dessous.',
     ds_no_server: 'Les demandes d’ambulance nécessitent le serveur HFA. Appelez le numéro d’urgence ou trouvez un contact d’ambulance hospitalière ci-dessous.',
@@ -131,14 +131,40 @@
     openMo(`<div class="mh"><div class="mt2">🚨 ${esc(t('ds_sos_title'))}</div><button class="mc" onclick="closeMo()" aria-label="${esc(t('close'))}">${IC.x}</button></div>
       <div class="st-emergency" role="alert"><span>${esc(reason ? t(reason) : t('ds_sos_body'))}</span>${callButton()}</div>
       ${reason ? contactsBlock() : current && ACTIVE.includes(current.status) ? trackerHTML(current) : `<div id="ds-send-area"><button type="button" class="btn bd2 w100" id="ds-send">🚑 ${esc(t('ds_send'))}</button><div id="ds-send-msg" class="mt8" aria-live="polite"></div></div>`}`);
-    if (!reason && !(current && ACTIVE.includes(current.status))) document.getElementById('ds-send').addEventListener('click', send);
+    if (!reason && !(current && ACTIVE.includes(current.status))) {
+      document.getElementById('ds-send').addEventListener('click', () => send());
+      countdown();
+    }
     if (!reason) refresh();
   }
+  // Pressing SOS sends the request by itself after a short countdown (like a phone's emergency SOS): no second
+  // step in an emergency, but a pocket press can still be cancelled. The location is fetched during the countdown.
+  const COUNTDOWN_S = 5;
+  let countdownTimer = null, pendingPosition = null;
+  function countdown() {
+    clearInterval(countdownTimer);
+    pendingPosition = locate(); pendingPosition.catch(() => {});
+    const area = document.getElementById('ds-send-area');
+    area.insertAdjacentHTML('afterbegin', `<div id="ds-countdown" class="alt ai mb12" role="status" aria-live="assertive" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <span style="flex:1" id="ds-countdown-text">${esc(fmt('ds_auto_send', { n: String(COUNTDOWN_S) }))}</span>
+      <button type="button" class="btn bs bsm" id="ds-stop">${esc(t('ds_stop'))}</button></div>`);
+    let left = COUNTDOWN_S;
+    const stop = () => { clearInterval(countdownTimer); countdownTimer = null; document.getElementById('ds-countdown')?.remove(); };
+    document.getElementById('ds-stop').addEventListener('click', () => { stop(); pendingPosition = null; });
+    countdownTimer = setInterval(() => {
+      if (!document.getElementById('ds-countdown')) { stop(); return; } // the dialog was closed: nothing is sent
+      left -= 1;
+      if (left > 0) { document.getElementById('ds-countdown-text').textContent = fmt('ds_auto_send', { n: String(left) }); return; }
+      stop(); send();
+    }, 1000);
+  }
   async function send() {
+    clearInterval(countdownTimer); countdownTimer = null; document.getElementById('ds-countdown')?.remove();
     const button = document.getElementById('ds-send'), message = document.getElementById('ds-send-msg');
+    if (!button || button.disabled) return;
     button.disabled = true; message.innerHTML = `<div class="alt ai">${esc(t('ds_locating'))}</div>`;
     let position;
-    try { position = await locate(); }
+    try { position = await (pendingPosition || locate()).catch(() => locate()); }
     catch (error) { button.disabled = false; message.innerHTML = `<div class="alt ae">${esc(t('ds_need_gps'))}</div>${contactsBlock()}`; return; }
     try {
       const { data } = await apiRequest('/api/v1/sos', 'POST', { lat: position.coords.latitude, lng: position.coords.longitude, accuracy: Math.round(position.coords.accuracy || 0), countryCode: countryCode() });
