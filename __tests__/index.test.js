@@ -65,7 +65,7 @@ describe('index.html sanity checks', () => {
     expect(content).toContain('<div class="pc2" onclick="goAuth(\'login\',\'admin\')">');
     expect(content).toContain("noAccounts() && !(tab==='login' && (['admin','pharmacist'].includes(role)||staticDemoAvailable()))");
     expect(content).toContain("['admin','pharmacist'].includes(RROLE)?t('backend_unavailable'):t('accounts_unavailable_body')");
-    expect(fs.readFileSync(path.join(__dirname, '..', 'service-worker.js'), 'utf8')).toContain("const CACHE_NAME='hfa-public-v53'");
+    expect(fs.readFileSync(path.join(__dirname, '..', 'service-worker.js'), 'utf8')).toContain("const CACHE_NAME='hfa-public-v54'");
   });
 
   test('first visit opens the platform in a saved or browser-supported language', () => {
