@@ -17,6 +17,10 @@ const { contentProblem } = require('./clinical-rules');
 const { ensureTriageTable } = require('./triage');
 const { vitalDangers } = require('./vital-alerts');
 const { randomUUID } = require('node:crypto');
+
+// Messages and remote (voice and video) consultations come with the Care and Premium plans, and with every plan
+// during the free trial, so people trying HFA can reach a doctor.
+const remoteCareIncluded = subscription => ['standard', 'premium', 'basic'].includes(subscription?.tier) || subscription?.trial === true;
 const VITAL_FIELDS = ['systolic', 'diastolic', 'pulse', 'temperatureC', 'spo2', 'glucoseMmol', 'weightKg'];
 
 const MAX_RECORD = 6 * 1024 * 1024; // documents and lab results carry their file (5 MB max) as a data URL
@@ -140,7 +144,7 @@ function installClinicalRoutes(app, config, store, authenticated) {
     const records = [];
     for (const row of rows) {
       if (request.user.role === 'patient' && row.collection === 'messages'
-        && !['standard', 'premium', 'basic'].includes(request.user.subscription?.tier)) continue;
+        && !remoteCareIncluded(request.user.subscription)) continue;
       const data = open(row);
       if (canRead(request.user, row.collection, row, data, team)) records.push(view(request.user, row, data));
     }
@@ -163,7 +167,7 @@ function installClinicalRoutes(app, config, store, authenticated) {
     if (patientId && store.user(patientId)?.role !== 'patient') return response.status(400).json({ error: 'The record must be about a patient' });
     const refuse = message => response.status(403).json({ error: message });
     const now = new Date().toISOString();
-    if (actor.role === 'patient' && collection === 'messages' && !['standard', 'premium', 'basic'].includes(actor.subscription?.tier)) {
+    if (actor.role === 'patient' && collection === 'messages' && !remoteCareIncluded(actor.subscription)) {
       return refuse('Secure messaging requires the Care or Premium plan');
     }
     if (actor.role === 'patient' && existing && collection === 'homeVisits' && existingData?.premiumIncluded === true
@@ -171,7 +175,7 @@ function installClinicalRoutes(app, config, store, authenticated) {
       return refuse('A Premium home-visit credit cannot be removed or moved to another month');
     }
     if (actor.role === 'patient' && !existing && collection === 'appointments' && data.mode !== 'in_person'
-      && !['standard', 'premium', 'basic'].includes(actor.subscription?.tier)) {
+      && !remoteCareIncluded(actor.subscription)) {
       return refuse('Remote consultations require the Care or Premium plan');
     }
     if (actor.role === 'patient' && collection === 'homeVisits') {
@@ -292,4 +296,4 @@ function patientRecords(config, store, patientId) {
   return out;
 }
 
-module.exports = { installClinicalRoutes, patientRecords, ensureClinicalTable, careTeam, unsafeValue, COLLECTIONS };
+module.exports = { remoteCareIncluded, installClinicalRoutes, patientRecords, ensureClinicalTable, careTeam, unsafeValue, COLLECTIONS };

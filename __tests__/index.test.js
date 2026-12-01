@@ -821,9 +821,9 @@ describe('index.html sanity checks', () => {
     function communicationContext() {
       const doctor={id:'doc1',role:'doctor',name:'Synthetic Doctor'}, patient={id:'pat1',role:'patient',phone:'+237600000000'};
       const appointment={id:'apt-test',doctorId:'doc1',patientId:'pat1',nurseId:'nur1',date:'2030-01-02',time:'10:00',durationMinutes:30,mode:'video',status:'scheduled'};
-      const clock={now:new Date('2030-01-02T10:15').getTime()};
+      const clock={now:new Date('2030-01-02T10:15+01:00').getTime()};
       const context={CU:patient,SC:doctor,LANG:'en',tv:value=>value,DB:{appointments:[appointment],whatsappAlerts:[],notifications:[]},
-        ApiState:{enabled:false},
+        ApiState:{enabled:false},CALL_GRACE_MS:15*60000,
         Date:class extends Date { static now() { return clock.now; } },
         G:id=>id==='doc1'?doctor:id==='pat1'?patient:null,
         t:key=>key,tsNow:()=>'test time',notifyUser:jest.fn(),fetch:jest.fn(),alert:jest.fn(),$:jest.fn(),
@@ -837,9 +837,9 @@ describe('index.html sanity checks', () => {
       return {context,doctor,patient,appointment,clock};
     }
 
-    test.each([['09:59',false],['10:00',true],['10:29',true],['10:30',false]])('allows calls at %s only within the scheduled window', (time,allowed)=>{
+    test.each([['09:44',false],['09:45',true],['10:29',true],['10:45',true],['10:46',false]])('allows calls at %s (Cameroon time) from 15 minutes before to 15 minutes after the appointment, like the server', (time,allowed)=>{
       const {context,clock}=communicationContext();
-      clock.now=new Date('2030-01-02T'+time).getTime();
+      clock.now=new Date('2030-01-02T'+time+'+01:00').getTime();
       expect(context.appointmentCallAllowed('apt-test','doc1','video')).toBe(allowed);
     });
 

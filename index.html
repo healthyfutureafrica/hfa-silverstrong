@@ -3293,6 +3293,8 @@ function canAccessFeature(patientId, feature) {
   if (user?.demoOnly) return true;
   const sub = getSubscription(patientId);
   const tier = sub ? sub.tier : '';
+  // During the free trial every plan includes messages and voice and video consultations.
+  if (sub?.trial && ['messaging','video_calls','voice_calls'].includes(feature)) return true;
   const accessMap = {
     'messaging': ['basic', 'standard', 'premium'],
     'video_calls': ['basic', 'standard', 'premium'],
@@ -5580,14 +5582,17 @@ function renderConsult(pc) {
   </div>`;
 }
 
+const CALL_GRACE_MS=15*60000;
 function appointmentCallAllowed(appointmentId, contactId, mode) {
   if (!CU) return false;
   const appointment=DB.appointments.find(item=>item.id===appointmentId);
   if (!appointment || appointment.status!=='scheduled' || appointment.rescheduleReservation || appointment.mode!==mode || !['video','voice'].includes(mode)) return false;
   if (!['patient','doctor','nurse'].includes(CU.role) || ![appointment.patientId,appointment.doctorId,appointment.nurseId].includes(CU.id)) return false;
   const expectedContact=CU.id===appointment.patientId?appointment.doctorId:appointment.patientId;
-  const start=new Date(`${appointment.date}T${appointment.time}`).getTime(), end=start+(appointment.durationMinutes||30)*60000;
-  return contactId===expectedContact && Date.now()>=start && Date.now()<end;
+  // Same window as the server (backend/calls.js): appointment times are Cameroon time (UTC+1), and the call opens
+  // 15 minutes before the start and stays open until 15 minutes after the end, whatever the device's own time zone.
+  const start=new Date(`${appointment.date}T${String(appointment.time).padStart(5,'0')}:00+01:00`).getTime(), end=start+(appointment.durationMinutes||30)*60000;
+  return contactId===expectedContact && Date.now()>=start-CALL_GRACE_MS && Date.now()<=end+CALL_GRACE_MS;
 }
 function joinAppointment(appointmentId) {
   const appointment=DB.appointments.find(item=>item.id===appointmentId);

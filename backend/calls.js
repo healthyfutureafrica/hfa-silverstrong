@@ -10,7 +10,8 @@
 const { z } = require('zod');
 const { rateLimit } = require('express-rate-limit');
 const { unseal } = require('./records');
-const { ensureClinicalTable } = require('./clinical');
+const { ensureClinicalTable, remoteCareIncluded } = require('./clinical');
+const { randomUUID } = require('node:crypto');
 
 const WINDOW_MS = 15 * 60000;
 const KEEP_MS = 2 * 60 * 60000;
@@ -68,7 +69,7 @@ function installCallRoutes(app, config, store, authenticated) {
   ensureClinicalTable(store); ensureSignalTable(store);
   const limit = rateLimit({ windowMs: 60000, limit: 400, keyGenerator: request => request.user.id, standardHeaders: 'draft-8', legacyHeaders: false });
   const carePlan = (request, response, next) => {
-    if (request.user.role === 'patient' && !['standard', 'premium', 'basic'].includes(request.user.subscription?.tier)) {
+    if (request.user.role === 'patient' && !remoteCareIncluded(request.user.subscription)) {
       return response.status(403).json({ error: 'Remote consultations require the Care or Premium plan', code: 'subscription_feature_required' });
     }
     next();
@@ -99,10 +100,19 @@ function installCallRoutes(app, config, store, authenticated) {
     if (payload.length > 20000) return response.status(413).json({ error: 'Signal too large' });
     const now = Date.now();
     store.db.prepare('DELETE FROM call_signals WHERE created_at<?').run(now - KEEP_MS);
+    // Joining (again) starts a fresh connection: what this person sent from an earlier attempt is no longer useful.
+    if (input.type === 'hello') store.db.prepare('DELETE FROM call_signals WHERE appointment_id=? AND from_id=? AND to_id=?').run(request.params.id, request.user.id, input.to);
     store.db.prepare('INSERT INTO call_signals (appointment_id,from_id,to_id,type,payload,created_at) VALUES (?,?,?,?,?,?)').run(request.params.id, request.user.id, input.to, input.type, payload, now);
     if (input.type === 'hello') {
       const seen = store.db.prepare("SELECT 1 FROM audit_log WHERE actor_id=? AND action='CALL_JOINED' AND json_extract(details,'$.appointmentId')=? LIMIT 1").get(request.user.id, request.params.id);
-      if (!seen) store.audit(request.user.id, 'CALL_JOINED', { targetId: call.appointment.patientId, details: { appointmentId: request.params.id, mode: call.appointment.mode }, ip: request.ip });
+      if (!seen) {
+        store.audit(request.user.id, 'CALL_JOINED', { targetId: call.appointment.patientId, details: { appointmentId: request.params.id, mode: call.appointment.mode }, ip: request.ip });
+        // The other person may not have the app open: tell them someone is waiting in the call (English / French).
+        const video = call.appointment.mode === 'video';
+        const message = `${request.user.name} is waiting for you in the ${video ? 'video' : 'voice'} call for your appointment. Open Consultations to join.`
+          + ` / ${request.user.name} vous attend pour l’appel ${video ? 'vidéo' : 'vocal'} de votre rendez-vous. Ouvrez Consultations pour le rejoindre.`;
+        for (const id of call.others) store.db.prepare('INSERT INTO notifications VALUES (?,?,?,?,?)').run(randomUUID(), id, message, 'Consultations', new Date(now).toISOString());
+      }
     }
     response.status(201).json({ success: true, data: { ok: true }, message: 'Sent', timestamp: new Date().toISOString() });
   });

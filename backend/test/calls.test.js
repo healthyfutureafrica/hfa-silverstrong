@@ -38,6 +38,9 @@ test('only the two people of a booked voice or video appointment can connect, an
     const [doctorCookie, patientCookie, otherCookie] = await Promise.all(['call-doc@example.invalid', 'call-pat@example.invalid', 'call-other@example.invalid'].map(login));
     const essentialCookie = await login('call-essential@example.invalid');
     assert.equal((await app.request('/api/v1/calls/ice', undefined, essentialCookie)).status, 403, 'Essential does not include remote consultations');
+    // During the free trial every plan includes calls (people trying HFA can reach a doctor).
+    store.updateUser(essential.id, { profile: { subscription: { tier: 'essential', status: 'active', trial: true, renewalDate: '2099-12-31', paymentStatus: 'trial' } } });
+    assert.equal((await app.request('/api/v1/calls/ice', undefined, essentialCookie)).status, 200, 'the trial includes calls');
     const book = async (id, minutesFromNow, mode = 'video') => {
       const when = cameroon(minutesFromNow);
       return app.request(`/api/v1/clinical/appointments/${id}`, { data: { patientId: patient.id, doctorId: doctor.id, nurseId: '', date: when.slice(0, 10), time: when.slice(11, 16), durationMinutes: 30, mode, status: 'scheduled', triageCaseId: triageCase.row.id }, baseVersion: 0 }, patientCookie, 'PUT');
@@ -65,6 +68,15 @@ test('only the two people of a booked voice or video appointment can connect, an
     // Not before the booked time, and never for a text consultation.
     assert.equal((await signal(patientCookie, 'apt-later', { to: doctor.id, type: 'hello' })).status, 403);
     assert.equal((await signal(patientCookie, 'apt-text', { to: doctor.id, type: 'hello' })).status, 403);
+    // The patient is told the doctor is waiting in the call (once), in English and French.
+    const waiting = store.notifications(patient.id).filter(item => item.message.includes('is waiting for you in the video call'));
+    assert.equal(waiting.length, 1);
+    assert.match(waiting[0].message, /vous attend/);
+    // Joining again clears what was sent in the earlier attempt, so stale offers cannot confuse the new connection.
+    assert.equal((await signal(doctorCookie, 'apt-now', { to: patient.id, type: 'offer', data: { type: 'offer', sdp: 'v=0 stale' } })).status, 201);
+    assert.equal((await signal(doctorCookie, 'apt-now', { to: patient.id, type: 'hello' })).status, 201);
+    assert.deepEqual((await inbox(patientCookie, 'apt-now', received[1].seq)).map(item => item.type), ['hello']);
+    assert.equal(store.notifications(patient.id).filter(item => item.message.includes('is waiting for you')).length, 1, 'not again on rejoin');
     // Joining is in the patient's access log.
     assert.ok(store.db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action='CALL_JOINED' AND actor_id=?").get(doctor.id).n === 1);
     const ice = (await (await app.request('/api/v1/calls/ice', undefined, patientCookie)).json()).data.iceServers;
