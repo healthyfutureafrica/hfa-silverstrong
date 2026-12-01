@@ -1,7 +1,7 @@
 // Health coverage (server: backend/coverage.js).
 // - Patients: Cameroon's Universal Health Coverage (CSU) — check who phase I covers, ask HFA to enrol them, or record
 //   an existing CSU receipt — and the health insurers partnering with HFA: compare plans, apply with consent, pay
-//   premiums by MTN Mobile Money when HFA collects them, or record a policy they already hold.
+//   premiums by MTN Mobile Money or Orange Money when HFA collects them, or record a policy they already hold.
 // - Administrators: partners (insurers, with their CIMA approval and plans), applications to accept or decline, the
 //   CSU receipt number for each enrolment, and an export of consenting applicants for each partner.
 (function () {
@@ -36,7 +36,7 @@
     cov_ask_note: 'Reason shown to the patient (optional):', cov_partners: 'Partners', cov_add_partner: 'Add an insurer', cov_edit: 'Edit', cov_export: 'Export applicants',
     cov_f_name: 'Insurer name', cov_f_licence: 'CIMA approval (licence) number', cov_f_email: 'Contact email', cov_f_phone: 'Contact phone', cov_f_desc: 'Description for patients',
     cov_f_plans: 'Plans, one per line: name | price in FCFA | month, year or once | what it covers | % of consultations covered',
-    cov_f_collect: 'HFA collects the payments by MTN Mobile Money (only with a signed agreement)', cov_f_status: 'Open for applications', cov_save: 'Save', cov_saved: 'Saved.',
+    cov_f_collect: 'HFA collects the payments by Mobile Money, MTN or Orange (only with a signed agreement)', cov_f_status: 'Open for applications', cov_save: 'Save', cov_saved: 'Saved.',
     cov_csu_collect_note: 'Turn on HFA payment collection for the CSU only after an agreement with the Ministry of Public Health. Enrol people on the official platform only once HFA is an approved CSU partner structure.',
     cov_plan_csu_phase1: 'CSU phase I (children 0–5, HIV, tuberculosis)', cov_plan_csu_maternity: 'CSU maternity (chèque santé)', cov_plan_csu_dialysis: 'CSU dialysis',
     cov_g: 'Government', cov_i: 'Insurer', cov_paused: 'Paused', cov_bad_plan: 'Line {n}: write name | price | month, year or once | what it covers'
@@ -66,7 +66,7 @@
     cov_ask_note: 'Motif affiché au patient (facultatif) :', cov_partners: 'Partenaires', cov_add_partner: 'Ajouter un assureur', cov_edit: 'Modifier', cov_export: 'Exporter les demandeurs',
     cov_f_name: 'Nom de l’assureur', cov_f_licence: 'Numéro d’agrément CIMA', cov_f_email: 'E-mail de contact', cov_f_phone: 'Téléphone de contact', cov_f_desc: 'Description pour les patients',
     cov_f_plans: 'Formules, une par ligne : nom | prix en FCFA | month, year ou once | ce qui est couvert | % des consultations couvert',
-    cov_f_collect: 'HFA encaisse les paiements par MTN Mobile Money (uniquement avec un accord signé)', cov_f_status: 'Ouvert aux demandes', cov_save: 'Enregistrer', cov_saved: 'Enregistré.',
+    cov_f_collect: 'HFA encaisse les paiements par Mobile Money, MTN ou Orange (uniquement avec un accord signé)', cov_f_status: 'Ouvert aux demandes', cov_save: 'Enregistrer', cov_saved: 'Enregistré.',
     cov_csu_collect_note: 'N’activez l’encaissement par HFA pour la CSU qu’après un accord avec le Ministère de la Santé Publique. N’enrôlez des personnes sur la plateforme officielle qu’une fois HFA agréée comme structure partenaire de la CSU.',
     cov_plan_csu_phase1: 'CSU phase I (enfants 0–5 ans, VIH, tuberculose)', cov_plan_csu_maternity: 'CSU maternité (chèque santé)', cov_plan_csu_dialysis: 'CSU dialyse',
     cov_g: 'État', cov_i: 'Assureur', cov_paused: 'En pause', cov_bad_plan: 'Ligne {n} : écrivez nom | prix | month, year ou once | ce qui est couvert'
@@ -197,7 +197,7 @@
         <button type="button" class="btn bp bsm" data-novalidate onclick="HFACoverage.editScheme('')">${esc(t('cov_add_partner'))}</button></div><div id="cova-edit-"></div>
         ${adminState.schemes.map(s => `<div style="padding:12px 0;border-bottom:1px solid var(--bd)"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <div style="flex:1;min-width:200px"><span class="bo">${esc(s.name)}</span> <span class="badge ${s.kind === 'government' ? 'bsu' : 'bwa'}">${esc(t(s.kind === 'government' ? 'cov_g' : 'cov_i'))}</span>${s.status === 'paused' ? ` <span class="badge bda">${esc(t('cov_paused'))}</span>` : ''}
-          <div class="mu sm">${esc(s.licence)} · ${s.plans.map(plan => `${esc(planName(plan.id, plan.name))} (${esc(price(plan))})`).join(', ')}${s.collectByHfa ? ' · MTN MoMo' : ''}</div></div>
+          <div class="mu sm">${esc(s.licence)} · ${s.plans.map(plan => `${esc(planName(plan.id, plan.name))} (${esc(price(plan))})`).join(', ')}${s.collectByHfa ? ' · Mobile Money' : ''}</div></div>
           <button type="button" class="btn bs bsm" data-novalidate onclick="HFACoverage.editScheme('${esc(s.id)}')">${esc(t('cov_edit'))}</button>
           <button type="button" class="btn bs bsm" data-novalidate onclick="HFACoverage.exportScheme('${esc(s.id)}')">${esc(t('cov_export'))}</button></div><div id="cova-edit-${esc(s.id)}"></div></div>`).join('')}</div>`;
   }

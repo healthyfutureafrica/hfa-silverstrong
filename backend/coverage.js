@@ -17,7 +17,7 @@
 //
 // Partner insurers (licensed under CIMA): an administrator adds each insurer and its plans. Patients apply through
 // HFA after consenting to their details being shared with that insurer (Law No. 2024/017), or record a policy they
-// already hold. HFA can collect the premiums by MTN Mobile Money for an insurer when that is agreed.
+// already hold. HFA can collect the premiums by mobile money (MTN or Orange) for an insurer when that is agreed.
 //
 // Personal details (ID numbers, guarantor) are encrypted (AES-256-GCM) like the clinical records.
 const { randomUUID } = require('node:crypto');
@@ -248,7 +248,7 @@ function installCoverageRoutes(app, config, store, authenticated, admin, payment
 
   app.get('/api/v1/coverage', authenticated, patientOnly, handle(request => ({
     schemes: coverage.schemes(), memberships: coverage.mine(request.user.id), targets: CSU_TARGETS, idTypes: ID_TYPES, regions: REGIONS,
-    paymentsAvailable: !!payments?.available && payments.mtn?.currency === 'XAF'
+    paymentsAvailable: !!payments?.xafAvailable
   })));
   app.post('/api/v1/coverage/applications', authenticated, patientOnly, (request, response, next) => {
     try { response.status(201).json(envelope({ membership: coverage.apply(request.user, request.body) }, 'Application sent')); }

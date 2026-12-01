@@ -1249,7 +1249,7 @@ body{font-size:15px}
     <p>The public website runs on Cloudflare's global network. The HFA account server is container-based (Docker), and health records and uploaded documents are stored encrypted with AES-256. Security follows HIPAA-aligned safeguards: encrypted video and voice calls (WebRTC with DTLS-SRTP), HTTPS for all data in transit, two-step sign-in, role-based access control, and a full audit trail across every portal.</p>
 
     <h2>Subscription Model</h2>
-    <p>HFA uses a tiered monthly subscription model calibrated to Cameroonian income levels, paid with MTN Mobile Money:</p>
+    <p>HFA uses a tiered monthly subscription model calibrated to Cameroonian income levels, paid with MTN Mobile Money or Orange Money:</p>
     <ul>
       <li><strong>Essential — XAF 1,000/month (~USD 1.67):</strong> Health records, appointment booking and the Health Hub</li>
       <li><strong>Care — XAF 3,000/month (~USD 5):</strong> Everything in Essential, plus secure messaging and video and voice consultations</li>
@@ -2922,7 +2922,7 @@ async function initializeBackend() {
       ApiState.offline=true;
     }
     ApiState.enabled=true; ApiState.providerConfigured=!!config?.providerConfigured;
-    ApiState.requireMfa=ApiState.offline||!!config?.requireMfa; ApiState.requireAdminMfa=!!config?.requireAdminMfa; ApiState.aiTriage=!!config?.aiTriage; ApiState.paymentsAvailable=!!config?.paymentsAvailable; ApiState.subscriptionPaymentsAvailable=!!config?.subscriptionPaymentsAvailable;
+    ApiState.requireMfa=ApiState.offline||!!config?.requireMfa; ApiState.requireAdminMfa=!!config?.requireAdminMfa; ApiState.aiTriage=!!config?.aiTriage; ApiState.paymentsAvailable=!!config?.paymentsAvailable; ApiState.paymentProviders=Array.isArray(config?.paymentProviders)?config.paymentProviders:[]; ApiState.subscriptionPaymentsAvailable=!!config?.subscriptionPaymentsAvailable;
     DB.users=[];
     ['appointments','messages','careNotes','doctorReports','medicalDocuments','labResults','specialistReferrals','carePlans','triageCases','subscriptions','homeVisits','notifications','whatsappAlerts','prescriptions','labOrders'].forEach(key=>{DB[key]=[];});
     if (ApiState.offline) DB.users=WEB_DEMO_USERS.map(user=>({...user}));
@@ -3178,7 +3178,7 @@ function roleContacts() {
 }
 
 // ═══════════════════════ PAYMENTS ═══════════════════════
-// Payments go through the HFA server, which prices them and confirms them with MTN Mobile Money (mobile-money.js).
+// Payments go through the HFA server, which prices them and confirms them with MTN Mobile Money or Orange Money (mobile-money.js, backend/mobile-money).
 // When online payment is not set up, nothing is charged and nothing is marked paid: the fee is recorded as due.
 class PaymentProvider {
   async charge(request) { throw new Error(`${this.constructor.name} must implement charge()`); }
@@ -5162,7 +5162,7 @@ async function upgradeSubscription(tierId) {
         .describe(`${tierId} monthly subscription`).method('mobile_money').meta({tier:tierId}).process();
       if (receipt.status==='due') { alert(t('subscription_payment_unavailable')); return; }
       if (receipt.status!=='completed') { alert(t('payment_failed')); return; }
-      await refreshOwnAccount(); // the server activates the plan once MTN confirms
+      await refreshOwnAccount(); // the server activates the plan once the operator confirms
       log('UPDATE_SUBSCRIPTION', 'Billing', {tier: tierId});
       // Paid: the sidebar opens up and a new patient moves on to completing the profile.
       buildSidebar();

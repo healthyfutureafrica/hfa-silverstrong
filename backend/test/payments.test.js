@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { Store, hashPassword } = require('../store');
 const { createApp } = require('../server');
-const { normaliseMsisdn } = require('../payments');
+const { cameroonMobile, guessOperator } = require('../mobile-money');
 
 const base = { origin: 'http://localhost:8080', ready: false, fileEncryptionKey: '4f'.repeat(32) };
 const secret = 'c'.repeat(40);
@@ -19,11 +19,14 @@ async function startServer(store, config) {
 }
 const cookieOf = response => response.headers.get('set-cookie').split(';')[0];
 
-test('MTN numbers are checked before any request is sent', () => {
-  assert.equal(normaliseMsisdn('6 77 12 34 56', { sandbox: false }), '237677123456');
-  assert.equal(normaliseMsisdn('+237 650 12 34 56', { sandbox: false }), '237650123456');
-  assert.equal(normaliseMsisdn('699123456', { sandbox: false }), null, 'Orange numbers are not MTN');
-  assert.equal(normaliseMsisdn('46733123450', { sandbox: true }), '46733123450', 'sandbox test numbers');
+test('Cameroon mobile numbers are checked before any request is sent; the prefix only suggests the operator', () => {
+  assert.equal(cameroonMobile('6 77 12 34 56'), '237677123456');
+  assert.equal(cameroonMobile('+237 650 12 34 56'), '237650123456');
+  assert.equal(cameroonMobile('00237 699 12 34 56'), '237699123456');
+  assert.equal(cameroonMobile('233123456'), null, 'not a mobile number');
+  assert.equal(cameroonMobile('46733123450'), null, 'not a Cameroon number');
+  assert.deepEqual(['677123456', '652123456', '681123456', '699123456', '657123456', '687123456', '620123456'].map(guessOperator),
+    ['mtn_momo', 'mtn_momo', 'mtn_momo', 'orange_money', 'orange_money', 'orange_money', null]);
 });
 
 test('without MTN credentials nothing is ever charged or marked paid', async () => {
@@ -48,7 +51,7 @@ test('patients pay with MTN MoMo for server-priced items; results come only from
     requestToPay: async params => { requests.push(params); statuses.set(params.referenceId, { status: 'PENDING' }); },
     getStatus: async reference => statuses.get(reference) || { status: 'NOT_FOUND' }
   };
-  const config = { ...base, mtn: { ready: true, currency: 'XAF', targetEnvironment: 'mtncameroon', callbackSecret: secret }, mtnClient };
+  const config = { ...base, mobileMoney: { mtn_momo: { ready: true, currency: 'XAF', targetEnvironment: 'mtncameroon', callbackSecret: secret } }, mobileMoneyClients: { mtn_momo: mtnClient } };
   const app = await startServer(store, config);
   try {
     store.createUser({ name: 'Dr Synthetic Fee', email: 'fee-doc@example.invalid', role: 'doctor', profile: { consultationFee: 15 } }, await hashPassword('Synthetic-doctor-pass'), 'active');
@@ -66,7 +69,11 @@ test('patients pay with MTN MoMo for server-priced items; results come only from
 
     // The server sets the amount from the doctor's profile (USD 15 = XAF 9,000); the browser cannot change it.
     const pay = body => app.request('/api/v1/payments', body, patient);
-    assert.equal((await pay({ purpose: 'subscription', tier: 'essential', msisdn: '699000666', idempotencyKey: 'key-orange-1' })).status, 400, 'not an MTN number');
+    const orangeOff = await pay({ purpose: 'subscription', tier: 'essential', msisdn: '699000666', provider: 'orange_money', idempotencyKey: 'key-orange-1' });
+    assert.equal(orangeOff.status, 400, 'Orange Money is not configured here');
+    assert.match((await orangeOff.json()).error, /Orange Money is not available yet\. Pay with MTN Mobile Money/);
+    assert.equal((await pay({ purpose: 'subscription', tier: 'essential', msisdn: '22 33 44 55', idempotencyKey: 'key-badnum-1' })).status, 400, 'not a mobile number');
+    assert.deepEqual((await (await app.request('/api/config')).json()).paymentProviders, ['mtn_momo']);
     assert.equal((await app.request('/api/v1/payments', { purpose: 'consultation_fee', targetId: doctor.id, msisdn: '677000666', idempotencyKey: 'key-doctor-1' }, doctorCookie)).status, 403, 'only patients pay');
 
     // All monthly plans have exact server-set XAF prices; only provider-confirmed payments activate one.
@@ -82,7 +89,7 @@ test('patients pay with MTN MoMo for server-priced items; results come only from
     await app.request(`/api/v1/payments/webhooks/mtn/${secret}`, { externalId: plan.id, status: 'SUCCESSFUL' }, undefined, 'POST', {});
     assert.deepEqual([store.user(patientId).subscription.tier, store.user(patientId).subscription.status, store.user(patientId).subscription.amount, store.user(patientId).subscription.currency], ['premium', 'active', 10000, 'XAF']);
     assert.equal((await app.request('/api/notifications',undefined,patient)).status,200,'confirmed payment unlocks the portal');
-    assert.equal((await pay({ purpose: 'consultation_fee', targetId: doctor.id, msisdn: '699000666', idempotencyKey: 'key-orange-2' })).status, 400, 'not an MTN number');
+    assert.equal((await pay({ purpose: 'consultation_fee', targetId: doctor.id, msisdn: '699000666', provider: 'orange_money', idempotencyKey: 'key-orange-2' })).status, 400, 'Orange Money is not configured here');
     const started = await pay({ purpose: 'consultation_fee', targetId: doctor.id, msisdn: '6 77 00 06 66', idempotencyKey: 'key-consult-1', amount: 1 });
     assert.equal(started.status, 400, 'an amount sent by the browser is refused');
     const accepted = await pay({ purpose: 'consultation_fee', targetId: doctor.id, msisdn: '6 77 00 06 66', idempotencyKey: 'key-consult-1' });
@@ -131,7 +138,7 @@ test('a new patient pays the subscription at registration and completes the prof
     requestToPay: async params => { requests.push(params); statuses.set(params.referenceId, { status: 'PENDING' }); },
     getStatus: async reference => statuses.get(reference) || { status: 'NOT_FOUND' }
   };
-  const app = await startServer(store, { ...base, mtn: { ready: true, currency: 'XAF', targetEnvironment: 'mtncameroon', callbackSecret: secret }, mtnClient });
+  const app = await startServer(store, { ...base, mobileMoney: { mtn_momo: { ready: true, currency: 'XAF', targetEnvironment: 'mtncameroon', callbackSecret: secret } }, mobileMoneyClients: { mtn_momo: mtnClient } });
   try {
     const registered = await app.request('/api/auth/register', { name: 'Synthetic New Patient', password: 'Synthetic-password-123', role: 'patient', subscriptionTier: 'standard', phone: '+237677000777' });
     const patient = cookieOf(registered), patientId = (await registered.json()).user.id;

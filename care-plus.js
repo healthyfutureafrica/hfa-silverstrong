@@ -373,8 +373,8 @@
     pay_none: 'No payments yet.', pay_date: 'Date', pay_for: 'For', pay_amount: 'Amount', pay_status: 'Status', pay_receipt: 'Receipt',
     pay_p_subscription: 'Monthly plan', pay_p_consultation_fee: 'Consultation fee', pay_p_nurse_home_visit: 'Nurse home visit', pay_p_appointment_reschedule: 'Appointment change fee',
     pay_s_successful: 'Paid', pay_s_pending: 'Waiting for approval on your phone', pay_s_failed: 'Failed', pay_s_expired: 'Expired', pay_s_cancelled: 'Cancelled',
-    pay_receipt_title: 'Payment receipt', pay_receipt_no: 'Receipt number', pay_paid_to: 'Paid to', pay_payer: 'Paid by', pay_method: 'Method', pay_mtn: 'MTN Mobile Money',
-    pay_mtn_ref: 'MTN transaction ID', pay_print: 'Print or save as PDF', pay_footer: 'Healthy Future Africa · Chenfor Junction, Mile 1, Limbe, Cameroon · healthyfutureafrica@gmail.com',
+    pay_receipt_title: 'Payment receipt', pay_receipt_no: 'Receipt number', pay_paid_to: 'Paid to', pay_payer: 'Paid by', pay_method: 'Method', pay_mtn: 'MTN Mobile Money', pay_orange: 'Orange Money',
+    pay_mtn_ref: 'Operator transaction ID', pay_print: 'Print or save as PDF', pay_footer: 'Healthy Future Africa · Chenfor Junction, Mile 1, Limbe, Cameroon · healthyfutureafrica@gmail.com',
     pay_help: 'A problem with a payment? Open Help & support and choose "Payments & plans".'
   });
   Object.assign(T.fr, {
@@ -382,8 +382,8 @@
     pay_none: 'Aucun paiement pour le moment.', pay_date: 'Date', pay_for: 'Objet', pay_amount: 'Montant', pay_status: 'Statut', pay_receipt: 'Reçu',
     pay_p_subscription: 'Forfait mensuel', pay_p_consultation_fee: 'Frais de consultation', pay_p_nurse_home_visit: 'Visite infirmière à domicile', pay_p_appointment_reschedule: 'Frais de changement de rendez-vous',
     pay_s_successful: 'Payé', pay_s_pending: 'En attente d’approbation sur votre téléphone', pay_s_failed: 'Échoué', pay_s_expired: 'Expiré', pay_s_cancelled: 'Annulé',
-    pay_receipt_title: 'Reçu de paiement', pay_receipt_no: 'Numéro de reçu', pay_paid_to: 'Payé à', pay_payer: 'Payé par', pay_method: 'Moyen', pay_mtn: 'MTN Mobile Money',
-    pay_mtn_ref: 'Référence de transaction MTN', pay_print: 'Imprimer ou enregistrer en PDF', pay_footer: 'Healthy Future Africa · Chenfor Junction, Mile 1, Limbe, Cameroun · healthyfutureafrica@gmail.com',
+    pay_receipt_title: 'Reçu de paiement', pay_receipt_no: 'Numéro de reçu', pay_paid_to: 'Payé à', pay_payer: 'Payé par', pay_method: 'Moyen', pay_mtn: 'MTN Mobile Money', pay_orange: 'Orange Money',
+    pay_mtn_ref: 'Référence de transaction de l’opérateur', pay_print: 'Imprimer ou enregistrer en PDF', pay_footer: 'Healthy Future Africa · Chenfor Junction, Mile 1, Limbe, Cameroun · healthyfutureafrica@gmail.com',
     pay_help: 'Un problème de paiement ? Ouvrez Aide & support et choisissez « Paiements & forfaits ».'
   });
   let paymentsCache = [];
@@ -411,7 +411,7 @@
       <table style="width:100%;border-collapse:collapse;font-size:.88rem">
         ${row(t('pay_receipt_no'), `<code>${esc(p.id)}</code>`)}${row(t('pay_date'), esc(when(p.completedAt || p.createdAt)))}
         ${row(t('pay_payer'), `${esc(CU.name)} · <code>${esc(CU.hfaId || '')}</code>`)}${row(t('pay_for'), esc(payFor(p)))}
-        ${row(t('pay_amount'), `<strong>${payAmount(p)}</strong>`)}${row(t('pay_method'), esc(t('pay_mtn')))}
+        ${row(t('pay_amount'), `<strong>${payAmount(p)}</strong>`)}${row(t('pay_method'), esc(t(p.provider === 'orange_money' ? 'pay_orange' : 'pay_mtn')))}
         ${p.financialTransactionId ? row(t('pay_mtn_ref'), `<code>${esc(p.financialTransactionId)}</code>`) : ''}${row(t('pay_status'), esc(payStatus(p)))}
       </table><p class="mu sm mt18">${esc(t('pay_footer'))}</p>
       <div class="mf pc-noprint"><button class="btn bs" onclick="closeMo()">${esc(t('close'))}</button><button class="btn bp" data-novalidate id="pay-print">${esc(t('pay_print'))}</button></div>`);

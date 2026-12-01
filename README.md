@@ -288,21 +288,29 @@ Built around the mistakes people really make. Two layers; the server is the auth
   result, closing an urgent case, resolving a safety alert and suspending an account ask for confirmation first.
   The patient registration wizard keeps its own step checks (`__tests__/validation.test.js`).
 
-## Payments (MTN Mobile Money)
+## Payments (MTN Mobile Money and Orange Money)
 
-Consultation fees, Basic and Premium plans, nurse home visits and patient rescheduling are paid with **MTN Mobile
-Money** through the server (`backend/payments.js`, `mobile-money.js`):
+Consultation fees, monthly plans, nurse home visits, patient rescheduling and coverage contributions are paid with
+**MTN Mobile Money** or **Orange Money** through the server (`backend/payments.js`, the provider package in
+`backend/mobile-money/`, and `mobile-money.js` in the browser):
 
 - The server sets every amount from its own records (doctor's fee, plan price, nurse's home-visit fee, USD 5
   rescheduling fee), converted at USD 1 = XAF 600; the browser cannot send an amount.
-- The patient enters their MTN number (checked: 67x, 68x, 650–654), approves on their phone, and the result is
-  taken only from MTN (status checks with back-off, callbacks re-checked, amount and currency must match).
-  Idempotency keys stop double charges on weak networks. Phone numbers are encrypted; every step is audited.
-- A paid plan is activated by the server only after MTN confirms the payment.
-- **Without MTN credentials nothing is charged and nothing is ever marked paid.** Patients see that online payment
-  is not available yet: rescheduling and home-visit fees are recorded as due at the facility, and paid plans cannot
-  be bought. Set the `MTN_*` values in `.env` (see `.env.example`) once HFA has an MTN MoMo merchant account; test
-  with `MTN_TARGET_ENVIRONMENT=sandbox` first. Orange Money is not connected yet.
+- The patient chooses MTN or Orange (pre-selected from the number's prefix; numbers can move between operators, so
+  the choice is theirs), enters a Cameroon mobile number, and approves on their phone. If no prompt appears they are
+  told to dial `*126#` (MTN) or `#150*50#` (Orange) to approve waiting payments.
+- The result is taken only from the operator (status checks with back-off; callbacks only trigger a check), and the
+  amount and currency it reports must match. Idempotency keys stop double charges on weak networks; a request the
+  operator refused outright can be tried again, for example with the other operator. Phone numbers are encrypted;
+  every step is audited with the operator used. Receipts name the operator and its transaction ID.
+- A paid plan is activated by the server only after the operator confirms the payment.
+- **Without operator credentials nothing is charged and nothing is ever marked paid.** Patients see that online
+  payment is not available yet: rescheduling and home-visit fees are recorded as due at the facility, and paid plans
+  cannot be bought. Each operator switches on by itself once its `MTN_*` or `ORANGE_*` values are set in `.env` (see
+  `.env.example`); with only one set, patients are offered only that one. Test MTN with
+  `MTN_TARGET_ENVIRONMENT=sandbox` first (EUR, so plans stay unavailable there; they need XAF).
+- Adding another operator means one more file in `backend/mobile-money/` with the same provider shape (see its
+  `index.js`); payments, routes and the browser need no change beyond its name.
 
 ## Environment notes
 
@@ -435,7 +443,7 @@ This owner-only file vault does not automatically release lab results, verify ID
 
 ## Account registration and profile completion
 
-- Initial signup focuses on account creation: name, email or phone identifier, password, and (for patients) a monthly plan choice: Essential (XAF 1,000), Care (XAF 3,000), or Premium (XAF 10,000). Only the synthetic web demo patient is exempt. Identity, health, professional licence and pharmacy KYC are completed after the account exists. A new patient pays the chosen plan first (MTN Mobile Money), then completes the health profile; the rest of the portal opens once both are done.
+- Initial signup focuses on account creation: name, email or phone identifier, password, and (for patients) a monthly plan choice: Essential (XAF 1,000), Care (XAF 3,000), or Premium (XAF 10,000). Only the synthetic web demo patient is exempt. Identity, health, professional licence and pharmacy KYC are completed after the account exists. A new patient pays the chosen plan first (MTN Mobile Money or Orange Money), then completes the health profile; the rest of the portal opens once both are done.
 - Essential includes the health profile and records, in-person appointment booking, and public Health Hub resources; consultation fees are separate. Care adds secure care-team messaging and scheduled voice/video consultations, with consultation fees separate. Premium adds one nurse home-visit credit per month where available; extra visits are charged separately. Plans are paid manually each month (no automatic recurring charge).
 - New patients cannot use the portal until MTN confirms payment and they complete the health profile and required consent. Plan selection alone does not activate access. The server sets the exact XAF amount and rejects the retired free-plan endpoint. Doctors and nurses add their workplace, role details, qualifications and identity document after signup. Nurses also provide education and supervisor details. Pharmacists provide pharmacy/owner details and encrypted supporting documents after signup.
 - New and pending professional accounts can sign in to complete their profile, but the server limits those sessions to profile completion and session/logout operations. Completing the form does not activate the account: the existing HFA administrator and professional-verification reviews still apply. The UI-only route guard is backed by the same server-side restriction.

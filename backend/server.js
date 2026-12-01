@@ -23,7 +23,8 @@ const { installAiAssistRoutes } = require('./ai-assist');
 const { installClinicalRoutes } = require('./clinical');
 const { installDoctorAvailabilityRoutes } = require('./doctor-availability');
 const { sendDueReminders } = require('./reminders');
-const { Payments, installPaymentRoutes, installPaymentWebhook, mtnConfig, SUBSCRIPTION_XAF } = require('./payments');
+const { Payments, installPaymentRoutes, installPaymentWebhook, SUBSCRIPTION_XAF } = require('./payments');
+const { createProviders, mobileMoneySettings } = require('./mobile-money');
 const { trialSubscription, grantTrialsToUnpaid } = require('./trial');
 const { installCoverageRoutes } = require('./coverage');
 const { installCallRoutes } = require('./calls');
@@ -126,7 +127,7 @@ function createApp(config, store, provider) {
   app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : false);
   app.use(helmet());
   app.get('/api/healthz', (request, response) => response.json({ status: 'ok' }));
-  app.get('/api/config', (request, response) => response.json({ backend: true, providerConfigured: config.ready, fileUploadsConfigured: filesConfigured(config), requireMfa: !!config.requireMfa, requireAdminMfa: !!config.requireAdminMfa, aiTriage: aiConfigured(config), paymentsAvailable: app.locals.payments?.available || false, subscriptionPaymentsAvailable: !!app.locals.payments?.available && app.locals.payments.mtn.currency === 'XAF' }));
+  app.get('/api/config', (request, response) => response.json({ backend: true, providerConfigured: config.ready, fileUploadsConfigured: filesConfigured(config), requireMfa: !!config.requireMfa, requireAdminMfa: !!config.requireAdminMfa, aiTriage: aiConfigured(config), paymentsAvailable: app.locals.payments?.available || false, subscriptionPaymentsAvailable: !!app.locals.payments?.xafAvailable, paymentProviders: (app.locals.payments?.providerList || []).map(provider => provider.id) }));
   app.get('/api/whatsapp/webhook', (request, response) => {
     if (!config.verifyToken || request.query['hub.mode'] !== 'subscribe' || request.query['hub.verify_token'] !== config.verifyToken || typeof request.query['hub.challenge'] !== 'string') return response.sendStatus(403);
     response.type('text/plain').send(request.query['hub.challenge']);
@@ -136,8 +137,8 @@ function createApp(config, store, provider) {
     try { provider.webhook(JSON.parse(request.body.toString('utf8'))); response.sendStatus(200); }
     catch (error) { response.sendStatus(400); }
   });
-  // MTN Mobile Money: amounts decided here, results only from MTN. Its callback must come before the origin guard.
-  const payments = new Payments(config, store, { mtn: config.mtn || mtnConfig(), client: config.mtnClient || null });
+  // Mobile money (MTN and Orange): amounts decided here, results only from the operator. Callbacks come before the origin guard.
+  const payments = new Payments(config, store, { providers: createProviders(config.mobileMoney || mobileMoneySettings(), { origin: config.origin, clients: config.mobileMoneyClients || {} }) });
   app.locals.payments = payments;
   installPaymentWebhook(app, payments);
   // Live calls poll for connection messages and have their own per-person limit (backend/calls.js).

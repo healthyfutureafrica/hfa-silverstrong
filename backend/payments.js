@@ -1,15 +1,15 @@
-// Real payments with MTN Mobile Money (Collections API), inside the main server.
+// Real payments with mobile money (MTN Mobile Money and Orange Money, see ./mobile-money), inside the main server.
 //
 // - The server decides every amount from its own records (doctor's fee, subscription price, nurse's home-visit fee,
 //   rescheduling fee), never from the browser, and converts USD prices to XAF at the CEMAC display rate.
-// - The patient approves the request on their phone; the result is taken only from MTN (status check, callback
-//   re-checked), and the amount and currency MTN reports must match what was asked for.
+// - The payer chooses their operator and approves the request on their phone; the result is taken only from the
+//   operator (status check, callback re-checked), and the amount and currency it reports must match what was asked for.
 // - Idempotency keys make retries on weak networks safe: the same key never charges twice.
-// - A paid subscription becomes active only after MTN confirms the payment.
-// - Without MTN credentials nothing is ever marked paid: GET /api/v1/payments/options says payments are unavailable.
+// - A paid subscription becomes active only after the operator confirms the payment.
+// - Without operator credentials nothing is ever marked paid: GET /api/v1/payments/options says payments are unavailable.
 const { randomUUID } = require('node:crypto');
 const { z } = require('zod');
-const { MtnMomoClient, ProviderError } = require('./mtn-momo');
+const { createProviders, mobileMoneySettings, guessOperator, ProviderError, WEBHOOK_PATHS, PROVIDER_IDS } = require('./mobile-money');
 const { seal } = require('./records');
 const { filesConfigured } = require('./files');
 
@@ -23,24 +23,8 @@ const MAX_NOT_FOUND = 4;
 const PURPOSES = ['consultation_fee', 'subscription', 'nurse_home_visit', 'appointment_reschedule', 'coverage_contribution'];
 // Charged in XAF at the price set by the scheme (CSU contribution or insurer premium, see coverage.js).
 const XAF_PURPOSES = ['subscription', 'coverage_contribution'];
-
-function mtnConfig(env = process.env) {
-  const config = {
-    baseUrl: env.MTN_BASE_URL || 'https://sandbox.momodeveloper.mtn.com', subscriptionKey: env.MTN_COLLECTION_SUBSCRIPTION_KEY || '',
-    apiUser: env.MTN_API_USER || '', apiKey: env.MTN_API_KEY || '', targetEnvironment: env.MTN_TARGET_ENVIRONMENT || 'sandbox',
-    currency: env.MTN_CURRENCY || (env.MTN_TARGET_ENVIRONMENT === 'mtncameroon' ? 'XAF' : 'EUR'), callbackSecret: env.MTN_CALLBACK_SECRET || ''
-  };
-  config.ready = !!(config.subscriptionKey && config.apiUser && config.apiKey);
-  return config;
-}
-
-/** Cameroon MTN numbers as 2376XXXXXXXX (prefixes 67x, 68x, 650-654); the sandbox accepts its test numbers. */
-function normaliseMsisdn(input, { sandbox }) {
-  let digits = String(input || '').replace(/\D/g, '');
-  if (digits.length === 9 && digits.startsWith('6')) digits = `237${digits}`;
-  if (sandbox) return /^\d{8,15}$/.test(digits) ? digits : null;
-  return /^237(67\d{7}|68\d{7}|65[0-4]\d{6})$/.test(digits) ? digits : null;
-}
+const DESCRIPTIONS = { consultation_fee: 'Consultation fee', subscription: 'Monthly plan', nurse_home_visit: 'Nurse home visit', appointment_reschedule: 'Rescheduling fee', coverage_contribution: 'Health coverage' };
+const fail = (message, status) => Object.assign(new Error(message), { status });
 
 function ensurePaymentTable(store) {
   store.db.exec(`CREATE TABLE IF NOT EXISTS payments (
@@ -55,26 +39,39 @@ function ensurePaymentTable(store) {
 }
 
 class Payments {
-  constructor(config, store, { mtn = mtnConfig(), client = null } = {}) {
-    this.config = config; this.store = store; this.mtn = mtn;
-    this.client = client || (mtn.ready ? new MtnMomoClient({ ...mtn, callbackUrl: mtn.callbackSecret && config.origin.startsWith('https://') ? `${config.origin}/api/v1/payments/webhooks/mtn/${mtn.callbackSecret}` : '' }) : null);
+  constructor(config, store, { providers = createProviders(mobileMoneySettings(), { origin: config.origin }) } = {}) {
+    this.config = config; this.store = store; this.providers = providers;
     ensurePaymentTable(store);
   }
-  get available() { return !!this.client && filesConfigured(this.config); }
-  get sandbox() { return this.mtn.targetEnvironment === 'sandbox'; }
+  get available() { return Object.keys(this.providers).length > 0 && filesConfigured(this.config); }
+  /** Plans and coverage are priced in XAF, so they need an operator that charges XAF (not the MTN EUR sandbox). */
+  get xafAvailable() { return this.available && Object.values(this.providers).some(provider => provider.currency === 'XAF'); }
+  get providerList() { return this.available ? Object.values(this.providers).map(({ id, label, currency, sandbox }) => ({ id, label, currency, sandbox })) : []; }
 
   /** Price in USD decided by the server for this purpose. */
   priceUsd(payer, { purpose, targetId, tier }) {
     if (purpose === 'subscription') {
-      if (!SUBSCRIPTION_XAF[tier]) throw Object.assign(new Error('Choose one of the paid monthly plans'), { status: 400 });
+      if (!SUBSCRIPTION_XAF[tier]) throw fail('Choose one of the paid monthly plans', 400);
       return SUBSCRIPTION_XAF[tier] / USD_TO_XAF;
     }
-    if (purpose === 'coverage_contribution') { if (!this.coverage) throw Object.assign(new Error('Coverage is not available'), { status: 503 }); return this.coverage.priceXaf(payer, targetId) / USD_TO_XAF; }
+    if (purpose === 'coverage_contribution') { if (!this.coverage) throw fail('Coverage is not available', 503); return this.coverage.priceXaf(payer, targetId) / USD_TO_XAF; }
     if (purpose === 'appointment_reschedule') return RESCHEDULE_USD;
     const target = targetId && this.store.user(targetId);
-    if (purpose === 'consultation_fee') { if (target?.role !== 'doctor' || !(target.consultationFee > 0)) throw Object.assign(new Error('This doctor has no consultation fee'), { status: 400 }); return target.consultationFee; }
-    if (purpose === 'nurse_home_visit') { if (target?.role !== 'nurse' || target.status !== 'active') throw Object.assign(new Error('Choose an active nurse'), { status: 400 }); return Number(target.homeVisitFee) > 0 ? Number(target.homeVisitFee) : DEFAULT_HOME_VISIT_USD; }
-    throw Object.assign(new Error('Unknown payment'), { status: 400 });
+    if (purpose === 'consultation_fee') { if (target?.role !== 'doctor' || !(target.consultationFee > 0)) throw fail('This doctor has no consultation fee', 400); return target.consultationFee; }
+    if (purpose === 'nurse_home_visit') { if (target?.role !== 'nurse' || target.status !== 'active') throw fail('Choose an active nurse', 400); return Number(target.homeVisitFee) > 0 ? Number(target.homeVisitFee) : DEFAULT_HOME_VISIT_USD; }
+    throw fail('Unknown payment', 400);
+  }
+
+  /** The operator the payer chose; without a choice, the one their number was first allocated to, or the only one. */
+  chooseProvider(input) {
+    const ids = Object.keys(this.providers);
+    const id = input.provider || (ids.length === 1 ? ids[0] : guessOperator(input.msisdn) || ids[0]);
+    const provider = this.providers[id];
+    if (!provider) {
+      const others = Object.values(this.providers).map(item => item.label).join(' or ');
+      throw fail(`${id === 'orange_money' ? 'Orange Money' : 'MTN Mobile Money'} is not available yet. Pay with ${others}.`, 400);
+    }
+    return provider;
   }
 
   summary(row) {
@@ -86,25 +83,29 @@ class Payments {
   async initiate(payer, input) {
     const replay = this.store.db.prepare('SELECT * FROM payments WHERE payer_id=? AND idempotency_key=?').get(payer.id, input.idempotencyKey);
     if (replay) {
-      if (replay.purpose !== input.purpose || (replay.target_id || null) !== (input.targetId || input.tier || null)) throw Object.assign(new Error('This payment key was already used for a different payment'), { status: 409 });
+      if (replay.purpose !== input.purpose || (replay.target_id || null) !== (input.targetId || input.tier || null)) throw fail('This payment key was already used for a different payment', 409);
       return { payment: this.summary(replay), replayed: true };
     }
-    const msisdn = normaliseMsisdn(input.msisdn, { sandbox: this.sandbox });
-    if (!msisdn) throw Object.assign(new Error('Enter a valid MTN Mobile Money number, for example 6 7X XX XX XX'), { status: 400 });
-    if (XAF_PURPOSES.includes(input.purpose) && this.mtn.currency !== 'XAF') throw Object.assign(new Error('Subscriptions and health coverage can only be charged in XAF'), { status: 503 });
+    const provider = this.chooseProvider(input);
+    const msisdn = provider.msisdn(input.msisdn);
+    if (!msisdn) throw fail(`Enter a valid ${provider.label} number, for example 6XX XX XX XX`, 400);
+    if (XAF_PURPOSES.includes(input.purpose) && provider.currency !== 'XAF') throw fail('Subscriptions and health coverage can only be charged in XAF', 503);
     const usd = this.priceUsd(payer, input);
     const amount = input.purpose === 'subscription' ? SUBSCRIPTION_XAF[input.tier] : input.purpose === 'coverage_contribution' ? this.coverage.priceXaf(payer, input.targetId) : Math.round(usd * USD_TO_XAF);
-    const currency = XAF_PURPOSES.includes(input.purpose) ? 'XAF' : this.mtn.currency;
-    const id = randomUUID(), reference = randomUUID(), now = Date.now();
+    const currency = XAF_PURPOSES.includes(input.purpose) ? 'XAF' : provider.currency;
+    const id = randomUUID(), reference = provider.newReference(), now = Date.now();
     const sealed = seal(this.config, `payment-msisdn:${id}`, Buffer.from(msisdn));
     this.store.db.prepare(`INSERT INTO payments (id,payer_id,purpose,target_id,details,amount,currency,usd,provider,provider_reference,idempotency_key,msisdn_nonce,msisdn_encrypted,msisdn_tag,status,created_at,expires_at,next_poll_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, payer.id, input.purpose, input.targetId || input.tier || null, JSON.stringify(input.details || {}), amount, currency, usd, 'mtn_momo', reference,
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, payer.id, input.purpose, input.targetId || input.tier || null, JSON.stringify(input.details || {}), amount, currency, usd, provider.id, reference,
       input.idempotencyKey, sealed.nonce, sealed.encrypted, sealed.tag, 'pending', new Date(now).toISOString(), now + TIMEOUT_MS, now + POLL_BACKOFF_SECONDS[0] * 1000);
-    this.store.audit(payer.id, 'PAYMENT_REQUESTED', { targetId: payer.id, details: { paymentId: id, purpose: input.purpose, amount, currency } });
+    this.store.audit(payer.id, 'PAYMENT_REQUESTED', { targetId: payer.id, details: { paymentId: id, purpose: input.purpose, amount, currency, provider: provider.id } });
+    const keepReference = value => { if (value && value !== reference) this.store.db.prepare('UPDATE payments SET provider_reference=? WHERE id=?').run(value, id); };
     try {
-      await this.client.requestToPay({ referenceId: reference, amount, currency, externalId: id, msisdn, payerMessage: 'HFA SilverStrong', payeeNote: input.purpose.replace(/_/g, ' ') });
+      keepReference((await provider.start({ reference, paymentId: id, amount, currency, msisdn, description: `HFA SilverStrong - ${DESCRIPTIONS[input.purpose]}` })).reference);
     } catch (error) {
-      if (error instanceof ProviderError && !error.retriable) this.finalise(id, 'failed', { failureReason: `provider_rejected_${error.status}` });
+      if (!(error instanceof ProviderError)) throw error;
+      keepReference(error.reference);
+      if (!error.uncertain) this.finalise(id, 'failed', { failureReason: error.reason || `provider_rejected_${error.status}` });
       // Otherwise the outcome is unknown (timeout, 5xx): stay pending; status checks will learn the truth.
     }
     return { payment: this.summary(this.row(id)), replayed: false };
@@ -129,26 +130,27 @@ class Payments {
           monthlyVisitsAllowed: row.target_id === 'premium' ? 1 : 0, amount: row.amount, currency: row.currency, paymentId: id, paymentStatus: 'completed' } } });
       }
       if (changed && status === 'successful' && row.purpose === 'coverage_contribution' && this.coverage) this.coverage.paid(row);
-      if (changed) this.store.audit(row.payer_id, status === 'successful' ? 'PAYMENT_SUCCEEDED' : 'PAYMENT_FAILED', { targetId: row.payer_id, details: { paymentId: id, purpose: row.purpose, reason: fields.failureReason || null } });
+      if (changed) this.store.audit(row.payer_id, status === 'successful' ? 'PAYMENT_SUCCEEDED' : 'PAYMENT_FAILED', { targetId: row.payer_id, details: { paymentId: id, purpose: row.purpose, provider: row.provider, reason: fields.failureReason || null } });
       this.store.db.exec('COMMIT');
     } catch (error) { this.store.db.exec('ROLLBACK'); throw error; }
     return this.row(id);
   }
 
-  /** Asks MTN for the authoritative status of a pending payment. */
+  /** Asks the operator for the authoritative status of a pending payment. */
   async refresh(row) {
-    if (row.status !== 'pending' || !this.client) return row;
+    const provider = this.providers[row.provider];
+    if (row.status !== 'pending' || !provider) return row; // an operator that is switched off cannot settle anything
     let result;
-    try { result = await this.client.getStatus(row.provider_reference); }
+    try { result = await provider.check(row.provider_reference); }
     catch (error) { this.reschedule(row); return this.row(row.id); }
-    if (result.status === 'SUCCESSFUL') {
-      if (Number(result.amount) !== Number(row.amount) || result.currency !== row.currency) return this.finalise(row.id, 'failed', { providerStatus: result.status, failureReason: 'amount_mismatch' });
-      return this.finalise(row.id, 'successful', { providerStatus: result.status, financialTransactionId: result.financialTransactionId });
+    if (result.state === 'successful') {
+      if (Number(result.amount) !== Number(row.amount) || result.currency !== row.currency) return this.finalise(row.id, 'failed', { providerStatus: result.providerStatus, failureReason: 'amount_mismatch' });
+      return this.finalise(row.id, 'successful', { providerStatus: result.providerStatus, financialTransactionId: result.transactionId });
     }
-    if (['FAILED', 'REJECTED', 'TIMEOUT'].includes(result.status)) return this.finalise(row.id, 'failed', { providerStatus: result.status, failureReason: String(result.reason || result.status).slice(0, 120) });
-    if (result.status === 'NOT_FOUND' && row.not_found_count + 1 >= MAX_NOT_FOUND) return this.finalise(row.id, 'failed', { providerStatus: 'NOT_FOUND', failureReason: 'not_received_by_provider' });
-    if (Date.now() >= row.expires_at) return this.finalise(row.id, 'expired', { providerStatus: result.status, failureReason: 'payer_did_not_approve_in_time' });
-    this.reschedule(row, result.status === 'NOT_FOUND');
+    if (result.state === 'failed') return this.finalise(row.id, 'failed', { providerStatus: result.providerStatus, failureReason: String(result.reason || result.providerStatus).slice(0, 120) });
+    if (result.state === 'not_found' && row.not_found_count + 1 >= MAX_NOT_FOUND) return this.finalise(row.id, 'failed', { providerStatus: result.providerStatus || 'NOT_FOUND', failureReason: 'not_received_by_provider' });
+    if (Date.now() >= row.expires_at) return this.finalise(row.id, 'expired', { providerStatus: result.providerStatus, failureReason: 'payer_did_not_approve_in_time' });
+    this.reschedule(row, result.state === 'not_found');
     return this.row(row.id);
   }
   reschedule(row, notFound = false) {
@@ -158,24 +160,29 @@ class Payments {
   async pollDue() {
     for (const row of this.store.db.prepare("SELECT * FROM payments WHERE status='pending' AND next_poll_at<=? ORDER BY next_poll_at LIMIT 20").all(Date.now())) await this.refresh(row);
   }
-  /** MTN callback: never trusted alone; it only triggers a status check. */
-  async callback(body) {
-    // MTN sends back our payment id as externalId.
-    const row = typeof body?.externalId === 'string' ? this.row(body.externalId) : null;
-    if (row) await this.refresh(row);
+  /** Operator callback: never trusted alone; it only triggers a status check of that operator's payment. */
+  async callback(providerId, body) {
+    const provider = this.providers[providerId];
+    if (!provider) return;
+    const { paymentId, reference } = provider.callbackLookup(body);
+    const row = (paymentId && this.row(paymentId)) || (reference && this.store.db.prepare('SELECT * FROM payments WHERE provider_reference=?').get(reference));
+    if (row && row.provider === providerId) await this.refresh(row);
   }
 }
 
-/** Routes that must work without the app's request header (MTN calls them): installed before the CSRF guard. */
+/** Routes that must work without the app's request header (operators call them): installed before the CSRF guard. */
 function installPaymentWebhook(app, payments) {
-  const handler = async (request, response) => {
-    if (!payments.mtn.callbackSecret || request.params.secret !== payments.mtn.callbackSecret) return response.sendStatus(404);
-    try { await payments.callback(request.body); } catch (error) { /* status checks will retry */ }
-    response.sendStatus(200);
-  };
   const express = require('express');
-  app.post('/api/v1/payments/webhooks/mtn/:secret', express.json({ limit: '32kb' }), handler);
-  app.put('/api/v1/payments/webhooks/mtn/:secret', express.json({ limit: '32kb' }), handler);
+  for (const id of PROVIDER_IDS) {
+    const handler = async (request, response) => {
+      const secret = payments.providers[id]?.callbackSecret;
+      if (!secret || request.params.secret !== secret) return response.sendStatus(404);
+      try { await payments.callback(id, request.body); } catch (error) { /* status checks will retry */ }
+      response.sendStatus(200);
+    };
+    app.post(`/api/v1/payments/webhooks/${WEBHOOK_PATHS[id]}/:secret`, express.json({ limit: '32kb' }), handler);
+    app.put(`/api/v1/payments/webhooks/${WEBHOOK_PATHS[id]}/:secret`, express.json({ limit: '32kb' }), handler);
+  }
 }
 
 function installPaymentRoutes(app, config, store, authenticated, payments) {
@@ -183,8 +190,7 @@ function installPaymentRoutes(app, config, store, authenticated, payments) {
   const patientOnly = (request, response, next) => request.user.role !== 'patient' || request.impersonator ? response.status(403).json({ error: 'Only the patient can pay' }) : next();
 
   app.get('/api/v1/payments/options', authenticated, (request, response) => response.json(envelope({
-    available: payments.available, subscriptionAvailable: payments.available && payments.mtn.currency === 'XAF',
-    provider: payments.available ? 'mtn_momo' : null, currency: payments.mtn.currency, sandbox: payments.sandbox,
+    available: payments.available, subscriptionAvailable: payments.xafAvailable, providers: payments.providerList,
     usdToXaf: USD_TO_XAF, prices: { subscription: SUBSCRIPTION_XAF, appointmentReschedule: RESCHEDULE_USD }
   })));
 
@@ -192,6 +198,7 @@ function installPaymentRoutes(app, config, store, authenticated, payments) {
     if (!payments.available) return response.status(503).json({ error: 'Online payment is not available yet. Pay at the health facility.', code: 'payments_unavailable' });
     const input = z.object({
       purpose: z.enum(PURPOSES), targetId: z.string().max(100).optional(), tier: z.enum(['essential', 'standard', 'premium']).optional(), msisdn: z.string().max(30),
+      provider: z.enum(PROVIDER_IDS).optional(),
       idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/), details: z.record(z.string(), z.union([z.string().max(200), z.number()])).optional()
     }).strict().parse(request.body);
     const subscription = request.user.subscription;
@@ -221,4 +228,4 @@ function installPaymentRoutes(app, config, store, authenticated, payments) {
 
 }
 
-module.exports = { Payments, installPaymentRoutes, installPaymentWebhook, normaliseMsisdn, mtnConfig, USD_TO_XAF, SUBSCRIPTION_XAF, RESCHEDULE_USD };
+module.exports = { Payments, installPaymentRoutes, installPaymentWebhook, USD_TO_XAF, SUBSCRIPTION_XAF, RESCHEDULE_USD };
