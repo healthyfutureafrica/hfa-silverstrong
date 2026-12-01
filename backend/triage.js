@@ -95,7 +95,7 @@ function installTriageRoutes(app, config, store, authenticated) {
     const payload = open(row);
     return {
       id: row.id, level: row.level, finalLevel: row.final_level, status: row.status, createdAt: row.created_at, reviewedAt: row.reviewed_at,
-      reasons: payload.reasons, answers: payload.answers, aiUsed: !!row.ai_used, rulesVersion: payload.rulesVersion,
+      reasons: payload.reasons, answers: payload.answers, checkedNegative: payload.checkedNegative || [], aiUsed: !!row.ai_used, rulesVersion: payload.rulesVersion,
       reviewerName: row.reviewer_id ? store.user(row.reviewer_id)?.name || null : null, note: payload.review?.note || ''
     };
   };
@@ -104,7 +104,7 @@ function installTriageRoutes(app, config, store, authenticated) {
     return {
       ...patientView(row), patientId: row.patient_id, patientName: patient?.name, hfaId: patient?.hfaId, text: payload.text,
       rulesSummary: payload.rulesSummary, rulesSummaryFr: payload.rulesSummaryFr || null, aiSummary: payload.aiSummary || null, aiModel: payload.aiModel || null,
-      checkedNegative: payload.checkedNegative, findings: payload.findings || null
+      findings: payload.findings || null
     };
   };
 

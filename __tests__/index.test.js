@@ -935,10 +935,10 @@ describe('index.html sanity checks', () => {
       expect(context.DB.whatsappAlerts).toHaveLength(0);
     });
 
-    test('patient replies do not queue doctor-to-patient alerts', ()=>{
+    test('patient replies tell the doctor in the app but queue no doctor-to-patient alert', ()=>{
       const {context}=communicationContext();
       context.prepareDoctorReplyAlert({id:'message-test',from:'pat1',to:'doc1'});
-      expect(context.notifyUser).not.toHaveBeenCalled();
+      expect(context.notifyUser).toHaveBeenCalledWith('doc1','patient_activity_no_reply','Communications',{messageId:'message-test'});
       expect(context.DB.whatsappAlerts).toHaveLength(0);
     });
   });
@@ -1098,7 +1098,7 @@ describe('index.html sanity checks', () => {
       fields['ap-error']={textContent:''};
       const context = {
         $:id=>fields[id], t:key=>key, G:()=>({assignedNurse:'nur1'}),
-        notifyPatientActivity:jest.fn(),
+        notifyPatientActivity:jest.fn(), notifyUser:jest.fn(),
         CU:{id:'pat1',role:'patient',assignedDoctor:null}, BOOKDOC:'doc1', APTMODE:'video', APTSERVICE:'PC-VIRTUAL',
         BOOKING_TRIAGE:{id:'triage-case-1',level:'routine',summary:'SLY screening summary'}, CP:'appointments',
         DB:{appointments:[]}, VIRTUAL_SERVICES:[{code:'PC-VIRTUAL',name:'Virtual primary care'}],
@@ -1106,7 +1106,7 @@ describe('index.html sanity checks', () => {
         log:jest.fn(), closeMo:jest.fn(), navigate:jest.fn(),
       };
       vm.createContext(context);
-      ['appointmentScheduleError','saveBooking','saveApt'].forEach(name => {
+      ['appointmentScheduleError','saveBooking','saveApt','notifyAppointmentTeam'].forEach(name => {
         const source=content.match(new RegExp(`^function ${name}\\([^]*?^}`, 'm'));
         expect(source).not.toBeNull();
         vm.runInContext(source[0], context);
@@ -1125,7 +1125,12 @@ describe('index.html sanity checks', () => {
         context.saveBooking();
       }
       expect(context.DB.appointments[0]).toMatchObject({patientId:'pat1',doctorId:'doc1',date:'2030-01-02',time:'10:00',durationMinutes:duration,status:'scheduled'});
-      expect(context.notifyPatientActivity).toHaveBeenCalledWith('pat1','Appointments');
+      if (role==='doctor') expect(context.notifyPatientActivity).toHaveBeenCalledWith('pat1','Appointments');
+      else {
+        // The patient's booking also tells the doctor (this test patient has no nurse).
+        expect(context.notifyPatientActivity).toHaveBeenCalledWith('pat1','Appointments',{appointmentId:context.DB.appointments[0].id});
+        expect(context.notifyUser.mock.calls.map(call=>call[0])).toEqual(['doc1']);
+      }
       expect(context.closeMo).toHaveBeenCalled();
     });
 

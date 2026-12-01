@@ -22,7 +22,7 @@
     ct_new_ticket: 'New request', ct_subject: 'Subject', ct_category: 'Category', ct_describe: 'Describe the problem', ct_send: 'Send', ct_reply: 'Reply', ct_resolve: 'Resolve', ct_no_tickets: 'No support requests.',
     ct_c_account: 'Account & sign-in', ct_c_billing: 'Payments & plans', ct_c_technical: 'App problem', ct_c_care: 'Care & appointments', ct_c_privacy: 'Privacy & my data', ct_c_other: 'Other',
     ct_t_open: 'Waiting for HFA', ct_t_answered: 'Answered', ct_t_resolved: 'Resolved', ct_high: 'High priority', ct_normal: 'Normal', ct_you: 'You', ct_hfa: 'HFA support',
-    ct_needs_server: 'This page needs the HFA account server.', ct_vhc_call: 'Vital Health Card'
+    ct_needs_server: 'This page needs the HFA account server.', ct_vhc_call: 'Vital Health Card', ct_open_queue: 'Open the list'
   });
   Object.assign(T.fr, {
     ct_rx_nav: 'Ordonnances & analyses', ct_my_rx_nav: 'Mes ordonnances & analyses', ct_ph_nav: 'E-ordonnances', ct_lab_nav: 'Demandes d’analyses', ct_support_nav: 'Aide & support',
@@ -42,7 +42,7 @@
     ct_new_ticket: 'Nouvelle demande', ct_subject: 'Objet', ct_category: 'Catégorie', ct_describe: 'Décrivez le problème', ct_send: 'Envoyer', ct_reply: 'Répondre', ct_resolve: 'Résoudre', ct_no_tickets: 'Aucune demande.',
     ct_c_account: 'Compte & connexion', ct_c_billing: 'Paiements & formules', ct_c_technical: 'Problème d’application', ct_c_care: 'Soins & rendez-vous', ct_c_privacy: 'Confidentialité & données', ct_c_other: 'Autre',
     ct_t_open: 'En attente de HFA', ct_t_answered: 'Répondu', ct_t_resolved: 'Résolu', ct_high: 'Priorité haute', ct_normal: 'Normale', ct_you: 'Vous', ct_hfa: 'Support HFA',
-    ct_needs_server: 'Cette page nécessite le serveur HFA.', ct_vhc_call: 'Carte de santé vitale'
+    ct_needs_server: 'Cette page nécessite le serveur HFA.', ct_vhc_call: 'Carte de santé vitale', ct_open_queue: 'Ouvrir la liste'
   });
 
   const list = name => (Array.isArray(DB[name]) ? DB[name] : (DB[name] = []));
@@ -181,7 +181,6 @@
   }
 
   // ───────────── Laboratory ─────────────
-  let pendingOrder = null;
   function renderLab(pc) {
     $('tbt').textContent = t('ct_lab_nav');
     const orders = list('labOrders').filter(o => o.labTechId === CU.id).sort((a, b) => (a.priority === 'urgent' ? -1 : 1) - (b.priority === 'urgent' ? -1 : 1) || String(a.orderedAt).localeCompare(String(b.orderedAt)));
@@ -197,19 +196,9 @@
   }
   function uploadFor(id) {
     const order = list('labOrders').find(item => item.id === id); if (!order) return;
-    pendingOrder = order; showLabUpload();
-    const set = (field, value) => { const element = document.getElementById(field); if (element && [...(element.options || [])].some(option => option.value === value) || element?.tagName === 'INPUT') element.value = value; };
-    set('lr-patient', order.patientId); set('lr-specialist', order.doctorId); set('lr-test', order.testType);
-  }
-  if (typeof window.saveLabResult === 'function') {
-    const original = window.saveLabResult;
-    // The uploaded result names its order, so the server completes the order in the same step.
-    window.saveLabResult = (...args) => {
-      const order = pendingOrder, results = list('labResults'), push = results.unshift;
-      if (order) results.unshift = function (result, ...rest) { results.unshift = push; if (result && result.patientId === order.patientId) result.orderId = order.id; return push.call(this, result, ...rest); };
-      pendingOrder = null;
-      return original(...args);
-    };
+    // The form is filled from the order (patient and ordering doctor fixed); the result names its order,
+    // so the server completes the order in the same step.
+    showLabUpload(order);
   }
   function labComplete(id) {
     const order = list('labOrders').find(item => item.id === id); if (!order) return;
@@ -276,15 +265,48 @@
   }
 
   // ───────────── Navigation and routing ─────────────
-  const addNav = (role, item) => {
+  // first: put the item in the portal's main section (the pharmacy's and laboratory's daily work queue).
+  const addNav = (role, item, first = false) => {
     const sections = NAV[role]; if (!Array.isArray(sections)) return;
-    const target = sections.find(section => section.items.some(entry => ['messages', 'privacy'].includes(entry.id))) || sections[0];
-    if (!target.items.some(entry => entry.id === item.id)) target.items.push(item);
+    const target = (first ? sections[0] : sections.find(section => section.items.some(entry => ['messages', 'privacy'].includes(entry.id)))) || sections[0];
+    if (sections.some(section => section.items.some(entry => entry.id === item.id))) return;
+    if (first) target.items.splice(1, 0, item); else target.items.push(item);
   };
   addNav('doctor', { id: 'prescriptions', l: () => t('ct_rx_nav'), i: 'clip' });
   addNav('patient', { id: 'my-prescriptions', l: () => t('ct_my_rx_nav'), i: 'clip' });
-  addNav('pharmacist', { id: 'e-prescriptions', l: () => t('ct_ph_nav'), i: 'file' });
-  addNav('labtech', { id: 'lab-orders', l: () => t('ct_lab_nav'), i: 'pulse' });
+  addNav('pharmacist', { id: 'e-prescriptions', l: () => t('ct_ph_nav'), i: 'file' }, true);
+  addNav('labtech', { id: 'lab-orders', l: () => t('ct_lab_nav'), i: 'pulse' }, true);
+
+  // ───────────── Dashboards: what is waiting right now ─────────────
+  // The pharmacy and the laboratory see their open work at the top of the dashboard, most urgent first.
+  function waitingCard() {
+    if (!CU || CP !== 'dashboard') return '';
+    if (CU.role === 'pharmacist') {
+      const waiting = list('prescriptions').filter(r => r.pharmacistId === CU.id && r.status === 'sent'), ready = list('prescriptions').filter(r => r.pharmacistId === CU.id && r.status === 'ready');
+      return `<div class="card mb18" id="ct-waiting"><div class="ch"><div class="ct">💊 ${esc(t('ct_ph_nav'))}</div><button class="btn bp bsm" onclick="navigate('e-prescriptions')">${esc(t('ct_open_queue'))}</button></div>
+        <div class="stats" style="margin:0"><div class="sc cg"><div class="sv">${waiting.length}</div><div class="sl">${esc(t('ct_s_sent'))}</div></div><div class="sc cb"><div class="sv">${ready.length}</div><div class="sl">${esc(t('ct_s_ready'))}</div></div></div>
+        ${waiting.slice(0, 3).map(r => `<div class="ct-row"><div><strong>${esc(r.patientName)}</strong> <code class="code-chip">${esc(r.patientHfaId || '')}</code><div class="mu sm">${esc(t('ct_prescribed_by'))} ${esc(r.doctorName || '')} · ${when(r.createdAt)}</div></div></div>`).join('')}</div>`;
+    }
+    if (CU.role === 'labtech') {
+      const open = list('labOrders').filter(o => o.labTechId === CU.id && ['ordered', 'sample_received'].includes(o.status))
+        .sort((a, b) => (a.priority === 'urgent' ? -1 : 1) - (b.priority === 'urgent' ? -1 : 1) || String(a.orderedAt).localeCompare(String(b.orderedAt)));
+      return `<div class="card mb18" id="ct-waiting"><div class="ch"><div class="ct">🔬 ${esc(t('ct_lab_nav'))}</div><button class="btn bp bsm" onclick="navigate('lab-orders')">${esc(t('ct_open_queue'))}</button></div>
+        ${open.length ? open.slice(0, 5).map(o => `<div class="ct-row"><div><strong>${esc(o.testType)}</strong> — ${esc(o.patientName)} ${o.priority === 'urgent' ? badge(t('ct_urgent'), 'bda') : ''}<div class="mu sm">${esc(t('ct_ordered_by'))} ${esc(o.doctorName)} · ${when(o.orderedAt)}</div></div>${badge(t('ct_o_' + o.status), orderTone(o.status))}</div>`).join('') : `<p class="mu sm">${esc(t('ct_none_orders'))}</p>`}</div>`;
+    }
+    return '';
+  }
+  ['renderPharmacy', 'renderLabDash'].forEach(name => {
+    const original = window[name]; if (typeof original !== 'function') return;
+    window[name] = (...args) => {
+      const result = original(...args);
+      const insert = () => {
+        const card = waitingCard(), host = document.querySelector('#pgc .page');
+        if (card && host && !document.getElementById('ct-waiting')) { const intro = host.querySelector(':scope > .ph'); if (intro) intro.insertAdjacentHTML('afterend', card); else host.insertAdjacentHTML('afterbegin', card); }
+      };
+      if (result && typeof result.then === 'function') result.then(insert, () => {}); else insert();
+      return result;
+    };
+  });
   ['doctor', 'nurse', 'patient', 'pharmacist', 'labtech', 'ambulance', 'admin'].forEach(role => {
     const sections = NAV[role]; if (!Array.isArray(sections)) return;
     const legal = sections.find(section => section.items.some(entry => entry.id === 'privacy')) || sections[sections.length - 1];

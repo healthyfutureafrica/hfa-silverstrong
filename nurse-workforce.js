@@ -365,6 +365,8 @@
       payPerVisit = pay.amount;
       if (!box.isConnected) return;
       $('nw-hv-intro').textContent = tf('nw_hv_intro_' + CU.role, { amount: fcfa(pay.amount) });
+      // Patients book a visit from here (Premium includes one a month; scheduleHomeVisit explains otherwise).
+      if (CU.role === 'patient' && typeof scheduleHomeVisit === 'function') $('nw-hv-intro').insertAdjacentHTML('afterend', `<button type="button" class="btn bp bsm" onclick="scheduleHomeVisit()">${esc(t('schedule_visit'))}</button>`);
       box.innerHTML = visits.length ? visits.map(visitCard).join('') : `<div class="card"><p class="mu sm">${esc(t('nw_no_visits'))}</p></div>`;
       bindVisits(box, visits);
     } catch (error) { fail(box, error); }

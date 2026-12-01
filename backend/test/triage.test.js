@@ -84,7 +84,10 @@ test('patient symptom check reaches their clinicians, emergencies alert them, an
     // Without AI consent the words are never sent; the rules alone decide.
     const plain = await app.request('/api/v1/triage', { requestId: uuid(), answers: { ageGroup: 'adult', complaints: ['fever'], duration: 'days_1_2', severity: 'mild' }, text: 'Hot body since yesterday', aiConsent: false }, patientCookie);
     assert.equal(plain.status, 201);
-    assert.equal((await plain.json()).data.case.level, 'urgent');
+    const plainCase = (await plain.json()).data.case;
+    assert.equal(plainCase.level, 'urgent');
+    // The patient's own copy lists the danger signs they answered "no" to: the app builds the booking summary from it.
+    assert.ok(Array.isArray(plainCase.checkedNegative) && plainCase.checkedNegative.length > 5);
     assert.equal(calls.length, 0);
 
     // With consent, the AI reads a stiff neck in the words: the rules turn that into an emergency.

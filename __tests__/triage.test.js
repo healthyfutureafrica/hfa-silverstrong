@@ -101,4 +101,11 @@ describe('SLY Triage', () => {
     expect(summary).toContain(Triage.RULES_VERSION);
     expect(summary).toContain('Hot body');
   });
+
+  test('the summary still builds from a server copy that leaves out the negatives (it once failed every booking)', () => {
+    const result = Triage.assess({ ageGroup: 'adult', complaints: ['cough_breathing'], duration: 'days_3_7', severity: 'mild' });
+    const { checkedNegative, ...serverCopy } = result;
+    expect(() => Triage.clinicianSummary(serverCopy, { text: 'Mild cough' })).not.toThrow();
+    expect(Triage.clinicianSummary({ level: 'routine', rulesVersion: 'x' })).toContain('Rules x');
+  });
 });

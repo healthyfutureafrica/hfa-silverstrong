@@ -252,11 +252,11 @@
 
   /** Plain clinician summary, used when no AI draft is available (and always shown next to an AI draft). */
   function clinicianSummary(result, { text = '', health = null, language = 'en' } = {}) {
-    const a = result.answers, out = [];
+    const a = { complaints: [], dangerSigns: [], ...result.answers }, out = [];
     out.push(`${label('age_' + a.ageGroup, language)}${a.maternal !== 'no' ? `, ${label('maternal_' + a.maternal, language).toLowerCase()}` : ''}.`);
     if (a.complaints.length) out.push(`${language === 'fr' ? 'Problèmes :' : 'Problems:'} ${a.complaints.map(item => label('c_' + item, language).toLowerCase()).join(', ')}${a.duration ? ` — ${label('d_' + a.duration, language).toLowerCase()}` : ''}${a.severity ? `${language === 'fr' ? ' ;' : ';'} ${label('s_' + a.severity, language).split(' — ')[0].toLowerCase()}` : ''}.`);
     out.push(a.dangerSigns.length ? `${language === 'fr' ? 'Signes de danger signalés :' : 'Danger signs reported:'} ${a.dangerSigns.map(sign => label('sign_' + sign, language)).join('; ')}.`
-      : `${language === 'fr' ? 'Aucun des' : 'None of the'} ${result.checkedNegative.length} ${language === 'fr' ? 'signes de danger demandés' : 'danger signs asked about'}.`);
+      : `${language === 'fr' ? 'Aucun des' : 'None of the'} ${(result.checkedNegative || []).length} ${language === 'fr' ? 'signes de danger demandés' : 'danger signs asked about'}.`);
     const medical = health?.medical;
     if (medical) {
       const severity = { mild: ['mild', 'légère'], moderate: ['moderate', 'modérée'], severe: ['severe', 'sévère'], anaphylaxis: ['anaphylaxis', 'anaphylaxie'] };
@@ -266,7 +266,7 @@
       if (medical.medications?.length) out.push(`${language === 'fr' ? 'Médicaments :' : 'Medicines:'} ${medical.medications.map(item => [item.name, item.dose].filter(Boolean).join(' ')).join(', ')}.`);
     }
     if (text) out.push(language === 'fr' ? `Mots du patient : « ${String(text).slice(0, 600)} »` : `Patient's words: “${String(text).slice(0, 600)}”`);
-    out.push(`${language === 'fr' ? 'Règles' : 'Rules'} ${result.rulesVersion}${language === 'fr' ? ' :' : ':'} ${label('level_' + result.level, language)} — ${result.reasons.map(reason => reasonText(reason, language)).join(' ')}`);
+    out.push(`${language === 'fr' ? 'Règles' : 'Rules'} ${result.rulesVersion}${language === 'fr' ? ' :' : ':'} ${label('level_' + result.level, language)} — ${(result.reasons || []).map(reason => reasonText(reason, language)).join(' ')}`);
     return out.join('\n');
   }
 

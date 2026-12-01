@@ -430,7 +430,7 @@ code.tg{font-family:var(--fm);font-size:.72rem;background:var(--si-p);padding:2p
 .pf span{font-size:.82rem}
 .aw{color:var(--dg);font-weight:600}
 
-.ib{width:34px;height:34px;border-radius:50%;border:1px solid var(--bd);background:var(--sf);cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--t2);transition:var(--tr);position:relative}
+.ib{width:34px;height:34px;border-radius:50%;border:1px solid var(--bd);background:var(--sf);cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--t2);transition:var(--tr);position:relative;padding:0;font:inherit}
 .ib:hover{background:var(--si-p)}
 .nd{width:7px;height:7px;background:var(--dg);border-radius:50%;position:absolute;top:-1px;right:-1px;border:1.5px solid #fff}
 
@@ -1671,8 +1671,8 @@ const T = {
     care_team:'My Care Team', no_team:'No care team assigned yet',
     allergies:'Allergies', address:'Address',
     lab_technician:'Lab Technician', laboratory:'Laboratory', test_type:'Test Type', lab_result_file:'Lab Result File',
-    tag_patient:'Tag Patient', tag_specialist:'Tag Specialist', lab_result_notes:'Result Notes', lab_result_notes_ph:'Test summary, reference range notes, specimen date, or lab comments...',
-    result_uploaded:'Lab result uploaded and parties alerted.', pending_specialist_review:'Pending Specialist Review', opened_by_specialist:'Opened by Specialist', released_to_patient:'Released to Patient',
+    tag_patient:'Tag Patient', tag_specialist:'Doctor who reviews the result', lab_result_notes:'Result Notes', lab_result_notes_ph:'Test summary, reference range notes, specimen date, or lab comments...',
+    result_uploaded:'Lab result uploaded and parties alerted.', pending_specialist_review:'Waiting for doctor review', opened_by_specialist:'Opened by doctor', released_to_patient:'Released to Patient',
     open_lab_result:'Open Result', release_result:'Release to Patient', patient_lab_results:'Patient Lab Results', no_lab_results:'No lab results available.',
     lab_result_uploaded_alert:'A lab result has been uploaded and is awaiting specialist review.', lab_result_opened_alert:'The specialist has opened the lab result for review.', lab_result_released_alert:'Your specialist has released a lab result to your portal.',
     notifications:'Notifications', no_notifications:'No notifications yet.',
@@ -2045,8 +2045,8 @@ const T = {
     care_team:'Mon Équipe Soignante', no_team:'Aucune équipe soignante assignée',
     allergies:'Allergies', address:'Adresse',
     lab_technician:'Technicien de Laboratoire', laboratory:'Laboratoire', test_type:'Type de Test', lab_result_file:'Fichier du Résultat',
-    tag_patient:'Associer Patient', tag_specialist:'Associer Spécialiste', lab_result_notes:'Notes du Résultat', lab_result_notes_ph:'Résumé du test, valeurs de référence, date du prélèvement ou commentaires du laboratoire...',
-    result_uploaded:'Résultat de laboratoire téléchargé et parties alertées.', pending_specialist_review:'En Attente de Revue Spécialiste', opened_by_specialist:'Ouvert par le Spécialiste', released_to_patient:'Publié au Patient',
+    tag_patient:'Associer Patient', tag_specialist:'Médecin qui examine le résultat', lab_result_notes:'Notes du Résultat', lab_result_notes_ph:'Résumé du test, valeurs de référence, date du prélèvement ou commentaires du laboratoire...',
+    result_uploaded:'Résultat de laboratoire téléchargé et parties alertées.', pending_specialist_review:'En attente de revue du médecin', opened_by_specialist:'Ouvert par le médecin', released_to_patient:'Publié au Patient',
     open_lab_result:'Ouvrir le Résultat', release_result:'Publier au Patient', patient_lab_results:'Résultats de Laboratoire du Patient', no_lab_results:'Aucun résultat de laboratoire disponible.',
     lab_result_uploaded_alert:'Un résultat de laboratoire a été téléchargé et attend la revue du spécialiste.', lab_result_opened_alert:'Le spécialiste a ouvert le résultat de laboratoire pour revue.', lab_result_released_alert:'Votre spécialiste a publié un résultat de laboratoire dans votre portail.',
     notifications:'Notifications', no_notifications:'Aucune notification pour le moment.',
@@ -3015,6 +3015,7 @@ async function refreshBackendNotifications() {
     installBackendSession(data);
     const panel=document.querySelector('#pgc .activity-notifications');
     if (panel) panel.outerHTML=notificationList(CU.id);
+    paintBell();
     for (const delivery of DB.whatsappAlerts.filter(item=>item.backendId&&!['delivered','read','failed'].includes(item.status)).slice(-10)) {
       const current=await apiRequest('/api/deliveries/'+encodeURIComponent(delivery.backendId)); delivery.status=current.status;
     }
@@ -3092,6 +3093,12 @@ function notifyUser(userId, message, resource='Lab Results', meta={}) {
   queuePatientWhatsAppAlert(userId,template,{notificationId:notification.id,change:meta.change,doctorId:meta.doctorId,messageId:meta.messageId});
 }
 function userNotifications(userId) { return DB.notifications.filter(n=>n.userId===userId).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)); }
+// Everyone on an appointment (patient, doctor, nurse) except the person acting hears about a booking, change or cancellation.
+function notifyAppointmentTeam(appointment) {
+  if (!appointment) return;
+  notifyPatientActivity(appointment.patientId,'Appointments',{appointmentId:appointment.id});
+  [appointment.doctorId,appointment.nurseId].filter(id=>id&&id!==CU?.id).forEach(id=>notifyUser(id,t('patient_activity_no_reply'),'Appointments',{appointmentId:appointment.id}));
+}
 function notifyPatientActivity(patientId, resource, metadata={}) {
   if (G(patientId)?.role!=='patient') return;
   notifyUser(patientId,t('patient_activity_no_reply'),resource,metadata);
@@ -3153,11 +3160,17 @@ function isValidHfaId(str) { return HFANumbering.isValid(str); }
   [...DB.users].sort((a,b) => order(a)-order(b)).forEach(user => { if (!user.hfaId) user.hfaId = nextHfaId(user.role, user); });
 })();
 
+// Who appears in Messages. Anyone you already have a conversation with is always listed, so a reply is one tap away.
 function myContacts() {
   if (!CU) return [];
+  const base = roleContacts(), seen = new Set(base.map(u=>u.id));
+  const talked = new Set((DB.messages||[]).flatMap(m=>m.from===CU.id?[m.to]:m.to===CU.id?[m.from]:[]));
+  return base.concat(DB.users.filter(u=>talked.has(u.id)&&!seen.has(u.id)&&u.id!==CU.id));
+}
+function roleContacts() {
   const r = CU.role;
   if (r==='admin') return DB.users.filter(u=>u.id!==CU.id);
-  if (r==='doctor') return patientsForDoctor(CU.id).concat(DB.users.filter(u=>u.role==='nurse'||u.role==='admin'||(u.role==='doctor'&&u.id!==CU.id)));
+  if (r==='doctor') return patientsForDoctor(CU.id).concat(DB.users.filter(u=>u.role==='nurse'||u.role==='admin'||u.role==='labtech'||(u.role==='doctor'&&u.id!==CU.id)));
   if (r==='nurse')  return DB.users.filter(u=>u.role==='patient'&&u.assignedNurse===CU.id).concat(DB.users.filter(u=>u.role==='doctor'||u.role==='admin'||(u.role==='nurse'&&u.id!==CU.id)));
   if (r==='patient') { const ref=activeSpecialistReferral(CU.id); return DB.users.filter(u=>u.id===CU.assignedDoctor||u.id===CU.assignedNurse||(ref?.status==='accepted'&&u.id===ref.specialistDoctorId)); }
   if (r==='labtech') return DB.users.filter(u=>u.role==='doctor'||u.role==='admin');
@@ -3906,7 +3919,8 @@ function renderPage(page) {
   const r = CU.role, pc = $('pgc');
   pc.style.padding = '';
   const signOutBtn = `<button type="button" class="btn bd2 bsm" onclick="doLogout()" title="${t('sign_out')}">${IC.x} ${t('sign_out')}</button>`;
-  $('tbr').innerHTML = `${langToggle('btn bs bsm')}${typeof HFATheme!=='undefined'?HFATheme.button():''}${signOutBtn}<div class="ib"><svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><div class="nd"></div></div>`;
+  $('tbr').innerHTML = `${langToggle('btn bs bsm')}${typeof HFATheme!=='undefined'?HFATheme.button():''}${signOutBtn}<button type="button" class="ib" id="bell-btn" onclick="showNotifications()" aria-label="${t('notifications')}" title="${t('notifications')}"><svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></button>`;
+  paintBell();
   updateLangButtons();
   if (typeof PortalAccess!=='undefined') PortalAccess.renderBanner();
   // Administrators must turn on two-step sign-in before using admin tools (the server enforces it too).
@@ -4059,7 +4073,7 @@ function doCancelApt(id) {
   const a=DB.appointments.find(x=>x.id===id); if(!a||a.status!=='scheduled') return closeMo();
   a.status='cancelled'; a.cancelledBy=CU.id; a.cancelledAt=new Date().toISOString();
   a.cancelReason=($('cx-reason')?.value||'').trim().slice(0,300);
-  notifyPatientActivity(a.patientId,'Appointments',{appointmentId:id});
+  notifyAppointmentTeam(a);
   log('CANCEL_APPOINTMENT','Appointments');
   closeMo(); navigate(CP);
 }
@@ -4709,7 +4723,7 @@ function renderRecords(pc) {
     <div class="ph"><h2>${t('medical_records')}</h2><p>${LANG==='fr'?'Dossiers complets pour vos patients':'Complete records for your patients'}</p></div>
     ${myP.length===0 ? `<div class="card"><div class="emp"><p>${t('no_records')}</p></div></div>` : myP.map(p=>`
     <div class="card mb18">
-      <div class="ch"><div><div class="ct">${hx(p.name)}</div><div class="mu sm">DOB: ${p.dateOfBirth||'—'} · ${tv(p.gender||'—')} · ${p.bloodType||'—'}</div></div><span class="badge bsu">${t('active')}</span></div>
+      <div class="ch"><div><div class="ct">${hx(p.name)}</div><div class="mu sm">${LANG==='fr'?'Né(e) le':'DOB'}: ${p.dateOfBirth||'—'} ·${tv(p.gender||'—')} · ${p.bloodType||'—'}</div></div><span class="badge bsu">${t('active')}</span></div>
       <div class="g2">
         <div><div class="fl">${t('medical_history')}</div><p style="font-size:.85rem;margin-top:4px">${p.medicalHistory||t('none_recorded')}</p></div>
         <div><div class="fl">${t('allergies')}</div><p style="font-size:.85rem;margin-top:4px;color:${p.allergies&&p.allergies!=='None'?'var(--dg)':'inherit'}">${hx(tv(p.allergies||'None'))}</p></div>
@@ -4735,9 +4749,35 @@ function doctorReportList(patientId) {
     </div>`;}).join('');
 }
 
+// The bell in the top bar: a red dot only while there is a notification newer than the last time the list was opened.
+const bellSeenKey = () => 'hfa-bell-seen:'+(CU?.id||'');
+function bellSeenAt() { try { return localStorage.getItem(bellSeenKey())||''; } catch (error) { return ''; } }
+function paintBell() {
+  const bell=$('bell-btn'); if (!bell||!CU) return;
+  const newest=userNotifications(CU.id)[0]?.createdAt||'', unread=!!newest&&newest>bellSeenAt();
+  bell.querySelector('.nd')?.remove();
+  if (unread) bell.insertAdjacentHTML('beforeend','<span class="nd" aria-hidden="true"></span>');
+  bell.setAttribute('aria-label',t('notifications')+(unread?` (${LANG==='fr'?'nouveau':'new'})`:''));
+}
+function showNotifications() {
+  const notes=userNotifications(CU.id).slice(0,20);
+  try { localStorage.setItem(bellSeenKey(), notes[0]?.createdAt||new Date().toISOString()); } catch (error) { /* private mode: the dot clears for this visit only */ }
+  paintBell();
+  openMo(`<div class="mh"><div class="mt2">${t('notifications')}</div><button class="mc" onclick="closeMo()" aria-label="${t('close')}">${IC.x}</button></div>
+    ${notes.length?notes.map(n=>`<div class="code-item"><code class="code-chip">${tv(n.resource)}</code><div><strong>${hx(notificationText(n.message))}</strong><span>${hx(String(n.createdAt||'').replace('T',' ').slice(0,16))}</span></div></div>`).join(''):`<div class="rating-empty">${t('no_notifications')}</div>`}
+    <div class="mf"><button class="btn bs" onclick="closeMo()">${t('close')}</button></div>`);
+}
+// Server notifications are generic English sentences; show them in the reader's language.
+function notificationText(message) {
+  const text=String(message||''), staff=text.match(/^HFA SilverStrong: New activity in (.+)\. Sign in to review it\.$/);
+  if (LANG!=='fr') return tv(text);
+  if (staff) return `HFA SilverStrong : nouvelle activité dans « ${tv(staff[1])} ». Connectez-vous pour la consulter.`;
+  if (/^HFA SilverStrong: New activity on your account needs your attention/.test(text)) return 'HFA SilverStrong : une nouvelle activité sur votre compte demande votre attention. Connectez-vous de façon sécurisée pour la consulter. Message automatique, ne répondez pas.';
+  return tv(text);
+}
 function notificationList(userId) {
   const notes=userNotifications(userId).slice(0,6);
-  return `<div class="card mb18 activity-notifications"><div class="ch"><div class="ct">${t('notifications')}</div></div>${notes.length?notes.map(n=>`<div class="code-item"><code class="code-chip">${tv(n.resource)}</code><div><strong>${hx(tv(n.message))}</strong><span>${n.createdAt}</span></div></div>`).join(''):`<div class="rating-empty">${t('no_notifications')}</div>`}</div>`;
+  return `<div class="card mb18 activity-notifications"><div class="ch"><div class="ct">${t('notifications')}</div></div>${notes.length?notes.map(n=>`<div class="code-item"><code class="code-chip">${tv(n.resource)}</code><div><strong>${hx(notificationText(n.message))}</strong><span>${hx(String(n.createdAt||'').replace('T',' ').slice(0,16))}</span></div></div>`).join(''):`<div class="rating-empty">${t('no_notifications')}</div>`}</div>`;
 }
 
 function labResultStatusBadge(status) {
@@ -4747,13 +4787,13 @@ function labResultStatusBadge(status) {
 }
 
 function labResultList(scope='patient', patientId=null) {
-  const results=DB.labResults.filter(result=>{
+  const results=(DB.labResults||[]).filter(result=>{
     if(scope==='lab') return result.labTechId===CU.id;
     if(scope==='specialist') return result.specialistDoctorId===CU.id;
     if(scope==='patient') return result.patientId===(patientId||CU.id)&&result.status==='released';
     return false;
   }).sort((a,b)=>b.uploadedAt.localeCompare(a.uploadedAt));
-  return results.length?results.map(result=>{const patient=G(result.patientId), specialist=G(result.specialistDoctorId), lab=G(result.labTechId);const canOpen=scope==='specialist'&&result.status==='pending';const canRelease=scope==='specialist'&&result.status==='opened';const canView=scope==='specialist'||(scope==='patient'&&result.status==='released');return`
+  return results.length?results.map(result=>{const patient=G(result.patientId)||(result.patientName?{name:result.patientName}:null), specialist=G(result.specialistDoctorId)||(result.doctorName?{name:result.doctorName}:null), lab=G(result.labTechId);const canOpen=scope==='specialist'&&result.status==='pending';const canRelease=scope==='specialist'&&result.status==='opened';const canView=scope==='specialist'||(scope==='patient'&&result.status==='released');return`
     <div class="code-item">
       <code class="code-chip">${hx(result.testType)}</code>
       <div style="flex:1"><strong>${hx(patient?.name||t('patient'))} · ${hx(specialist?.name||t('doctor'))}</strong><span>${hx(result.fileName)} · ${result.uploadedAt} · ${lab?.laboratory||lab?.name||t('laboratory')}</span>${result.notes?`<span>${hx(result.notes)}</span>`:''}${scope==='patient'&&typeof HFAAssist!=='undefined'?HFAAssist.explainButton('lab',result.id):''}</div>
@@ -4900,21 +4940,32 @@ function renderLabDash(pc) {
 function renderLabResults(pc) {
   $('tbt').textContent=t('lab_results');
   topBtn(`<button class="btn bp bsm" onclick="showLabUpload()">${IC.plus} ${t('upload_lab_result')}</button>`);
-  pc.innerHTML=`<div class="page"><div class="ph"><h2>${t('lab_results')}</h2><p>${LANG==='fr'?'Téléversez et suivez les résultats associés au patient et au spécialiste.':'Upload and track results tagged to the patient and involved specialist.'}</p></div>${notificationList(CU.id)}<div class="card">${labResultList('lab')}</div></div>`;
+  pc.innerHTML=`<div class="page"><div class="ph"><h2>${t('lab_results')}</h2><p>${LANG==='fr'?'Téléversez et suivez les résultats de chaque patient et du médecin qui les examine.':'Upload and track results for each patient and the doctor who reviews them.'}</p></div>${notificationList(CU.id)}<div class="card">${labResultList('lab')}</div></div>`;
 }
 
-function showLabUpload() {
-  const patients=DB.users.filter(u=>u.role==='patient'&&u.status==='active');
-  const specialists=DB.users.filter(u=>u.role==='doctor'&&u.status==='active'&&!isGeneralistDoctor(u));
+// A result for a test order goes to the doctor who ordered it (any doctor, generalist or specialist).
+// Laboratories cannot open patient accounts, so patients come from the lab's own orders (names stamped by the server).
+function showLabUpload(order=null) {
+  const patients=new Map();
+  DB.users.filter(u=>u.role==='patient'&&u.status==='active').forEach(p=>patients.set(p.id,{name:p.name,hfaId:p.hfaId||''}));
+  (DB.labOrders||[]).filter(o=>o.labTechId===CU.id&&o.status!=='cancelled').forEach(o=>{ if(!patients.has(o.patientId)) patients.set(o.patientId,{name:o.patientName||t('patient'),hfaId:o.patientHfaId||''}); });
+  const doctors=DB.users.filter(u=>u.role==='doctor'&&u.status==='active').sort((a,b)=>a.name.localeCompare(b.name));
+  const fixed=(id,value,label)=>`<input type="hidden" id="${id}" value="${hx(value)}"><div class="fc" style="background:var(--ow)" aria-readonly="true">${label}</div>`;
+  const patientField=order?fixed('lr-patient',order.patientId,`${hx(order.patientName||t('patient'))} · ${hx(order.patientHfaId||'')}`)
+    :`<select class="fc" id="lr-patient"><option value="">${t('select')}</option>${[...patients].map(([id,p])=>`<option value="${hx(id)}" data-name="${hx(p.name)}" data-hfa="${hx(p.hfaId)}">${hx(p.name)} · ${hx(p.hfaId)}</option>`).join('')}</select>`;
+  const doctorField=order?fixed('lr-specialist',order.doctorId,hx(order.doctorName||G(order.doctorId)?.name||t('doctor')))
+    :`<select class="fc" id="lr-specialist"><option value="">${t('select')}</option>${doctors.map(d=>`<option value="${d.id}" data-name="${hx(d.name)}">${hx(d.name)} — ${tv(d.specialty||'')}</option>`).join('')}</select>`;
+  LAB_UPLOAD_ORDER=order;
   openMo(`<div class="mh"><div class="mt2">${t('upload_lab_result')}</div><button class="mc" onclick="closeMo()">${IC.x}</button></div>
-    <div class="fg"><label class="fl">${t('tag_patient')}</label><select class="fc" id="lr-patient"><option value="">${t('select')}</option>${patients.map(p=>`<option value="${p.id}">${hx(p.name)} · ${p.hfaId||''}</option>`).join('')}</select></div>
-    <div class="fg"><label class="fl">${t('tag_specialist')}</label><select class="fc" id="lr-specialist"><option value="">${t('select')}</option>${specialists.map(d=>`<option value="${d.id}">${hx(d.name)} — ${tv(d.specialty)}</option>`).join('')}</select></div>
-    <div class="fg"><label class="fl">${t('test_type')}</label><input class="fc" id="lr-test" minlength="2" maxlength="120" required placeholder="${t('i_lab_test_ph')}"></div>
-    <div class="fg"><label class="fl">${t('lab_result_file')}</label><input class="fc" type="file" id="lr-file" required data-max-mb="5" accept="application/pdf,image/png,image/jpeg,image/webp"></div>
-    <div class="fg"><label class="fl">${t('lab_result_notes')}</label><textarea class="fc" id="lr-notes" maxlength="2000" placeholder="${t('lab_result_notes_ph')}"></textarea></div>
-    <div id="lr-status" class="mu sm"></div>
+    <div class="fg"><label class="fl" for="lr-patient">${t('tag_patient')}</label>${patientField}</div>
+    <div class="fg"><label class="fl" for="lr-specialist">${t('tag_specialist')}</label>${doctorField}</div>
+    <div class="fg"><label class="fl" for="lr-test">${t('test_type')}</label><input class="fc" id="lr-test" minlength="2" maxlength="120" required placeholder="${t('i_lab_test_ph')}" value="${hx(order?.testType||'')}"></div>
+    <div class="fg"><label class="fl" for="lr-file">${t('lab_result_file')}</label><input class="fc" type="file" id="lr-file" required data-max-mb="5" accept="application/pdf,image/png,image/jpeg,image/webp"></div>
+    <div class="fg"><label class="fl" for="lr-notes">${t('lab_result_notes')}</label><textarea class="fc" id="lr-notes" maxlength="2000" placeholder="${t('lab_result_notes_ph')}"></textarea></div>
+    <div id="lr-status" class="mu sm" role="status"></div>
     <div class="mf"><button class="btn bs" onclick="closeMo()">${t('cancel')}</button><button class="btn bp" onclick="saveLabResult()">${t('upload_lab_result')}</button></div>`);
 }
+let LAB_UPLOAD_ORDER=null;
 
 async function saveLabResult() {
   const patientId=$('lr-patient').value, specialistDoctorId=$('lr-specialist').value, testType=$('lr-test').value.trim(), fileInput=$('lr-file'), notes=$('lr-notes').value.trim();
@@ -4923,7 +4974,11 @@ async function saveLabResult() {
   try { await queueAccountDocuments([file],{category:('Lab result: '+testType).slice(0,100),notes,relatedApptId:''}); }
   catch (error) { $('lr-status').textContent=error.message; return; }
   reader.onload=()=>{
-    const result={id:'lr'+Date.now(),patientId,specialistDoctorId,labTechId:CU.id,testType,fileName:file.name,fileData:reader.result,notes,status:'pending',uploadedAt:tsNow(),openedAt:null,releasedAt:null};
+    const order=LAB_UPLOAD_ORDER, pick=id=>$(id)?.selectedOptions?.[0]?.dataset||{};
+    const names=order?{patientName:order.patientName||'',patientHfaId:order.patientHfaId||'',doctorName:order.doctorName||''}
+      :{patientName:pick('lr-patient').name||'',patientHfaId:pick('lr-patient').hfa||'',doctorName:pick('lr-specialist').name||''};
+    const result={id:'lr'+Date.now(),patientId,specialistDoctorId,labTechId:CU.id,testType,fileName:file.name,fileData:reader.result,notes,status:'pending',uploadedAt:tsNow(),openedAt:null,releasedAt:null,...names,...(order?{orderId:order.id}:{})};
+    LAB_UPLOAD_ORDER=null;
     DB.labResults.unshift(result);
     notifyUser(specialistDoctorId,t('lab_result_uploaded_alert'),'Lab Results',{labResultId:result.id});
     notifyUser(patientId,t('lab_result_uploaded_alert'),'Lab Results',{labResultId:result.id});
@@ -5153,6 +5208,12 @@ function renderHomeVisitFee() {
   if(btn) btn.textContent=included?t('schedule_visit'):t('pay_now');
 }
 
+// Waits (at most a few seconds) until a record created in this browser has been accepted by the server.
+async function savedOnServer(collection, id, timeoutMs=6000) {
+  const sync=window.HFAClinicalSync; if (!sync || !ApiState.enabled || ApiState.offline) return;
+  const deadline=Date.now()+timeoutMs;
+  while (Date.now()<deadline && !sync.state().known?.[collection]?.[id]) { await sync.push(); await new Promise(r=>setTimeout(r,250)); }
+}
 async function confirmHomeVisitBooking() {
   const nurse=G($('hv-nurse')?.value); if(!nurse) return;
   const visitDate=$('hv-date').value, visitTime=$('hv-time').value, location=$('hv-location').value.trim(), notes=$('hv-notes').value.trim()||t('visit_notes_default');
@@ -5164,12 +5225,17 @@ async function confirmHomeVisitBooking() {
   try {
     const receipt=included?null:await Payment.create().from(CU.id).to(nurse.id).amount(fee).currency('USD').purpose('nurse_home_visit')
       .describe(`Nurse home visit — ${nurse.name}`).method($('hv-pay-md').value).meta({nurseName:nurse.name,visitDate,visitTime}).process();
-    DB.homeVisits.push({id:'hv'+Date.now(),patientId:CU.id,nurseId:nurse.id,doctorId,visitDate,visitTime,status:'scheduled',location,notes,fee,currency:'USD',premiumIncluded:included,paymentId:receipt?.id||null,paymentReference:receipt?.reference||null,paymentStatus:included?'included':receipt.status,createdAt:tsNow()});
+    const visitId='hv'+Date.now();
+    DB.homeVisits.push({id:visitId,patientId:CU.id,nurseId:nurse.id,doctorId,visitDate,visitTime,status:'scheduled',location,notes,fee,currency:'USD',premiumIncluded:included,paymentId:receipt?.id||null,paymentReference:receipt?.reference||null,paymentStatus:included?'included':receipt.status,createdAt:tsNow()});
     const sub=getSubscription(CU.id); if(included&&sub) sub.monthlyVisitsUsed=(sub.monthlyVisitsUsed||0)+1;
+    // The nurse who will visit and the doctor who confirms the visit report are told at once.
+    [nurse.id,doctorId].forEach(id=>notifyUser(id,t('patient_activity_no_reply'),'Home Visits'));
     notifyPatientActivity(CU.id,'Home Visits');
     log('SCHEDULE_HOME_VISIT','Healthcare');
     status.textContent=included?t('home_visit_included_desc'):receipt?.status==='due'?t('fee_due_at_visit'):t('home_visit_payment_success');
-    setTimeout(()=>{ closeMo(); renderSubscriptions($('pgc')); }, 700);
+    // The visits list comes from the server: show it once this booking is saved there.
+    await savedOnServer('homeVisits',visitId);
+    closeMo(); navigate(CP);
   } catch (err) {
     status.textContent=t('payment_failed'); btn.disabled=false;
   }
@@ -5462,7 +5528,7 @@ function renderPatRecords(pc) {
     <div class="card mt18"><div class="ch"><div><div class="ct">${t('doctor_reports_title')}</div><div class="rating-note">${LANG==='fr'?'Historique des rapports ajoutés après chaque consultation médicale':'History of reports added after each doctor consultation'}</div></div></div>
       ${doctorReportList(CU.id)}
     </div>
-    <div class="card mt18"><div class="ch"><div><div class="ct">${t('patient_lab_results')}</div><div class="rating-note">${LANG==='fr'?'Résultats publiés par votre spécialiste après revue':'Results released by your specialist after review'}</div></div></div>
+    <div class="card mt18"><div class="ch"><div><div class="ct">${t('patient_lab_results')}</div><div class="rating-note">${LANG==='fr'?'Résultats publiés par votre médecin après revue':'Results released by your doctor after review'}</div></div></div>
       ${labResultList('patient', CU.id)}
     </div>
     <div class="card mt18"><div class="ch"><div><div class="ct">${t('medical_documents_title')}</div><div class="rating-note">${t('medical_documents_desc')}</div></div><button class="btn bp bsm" onclick="showUploadDocument()">${IC.plus} ${t('upload_document')}</button></div>
@@ -5571,9 +5637,10 @@ function sendMsg() {
   if(el){el.innerHTML+=`<div class="msg2 snt"><div><div class="mb2">${hx(txt)}</div><div class="mt3">${nowT()}</div></div></div>`;el.scrollTop=el.scrollHeight;}
   inp.value='';
 }
+// The person receiving a message is told there is something new (patients get the doctor-reply alert).
 function prepareDoctorReplyAlert(message) {
   const sender=G(message.from), patient=G(message.to);
-  if (sender?.role!=='doctor' || patient?.role!=='patient') return;
+  if (sender?.role!=='doctor' || patient?.role!=='patient') { if (message.to!==CU?.id) notifyUser(message.to,t('patient_activity_no_reply'),'Communications',{messageId:message.id}); return; }
   notifyUser(patient.id,t('doctor_reply_alert'),'Communications',{messageId:message.id,doctorId:sender.id});
 }
 function queuePatientWhatsAppAlert(patientId, template, metadata={}) {
@@ -5750,7 +5817,7 @@ async function confirmReschedule(appointmentId) {
     appointment.reschedules.push({previousDate:appointment.date,previousTime:appointment.time,previousDurationMinutes:appointment.durationMinutes||30,date,time,durationMinutes,reason,requestedBy:actor.id,requestedRole:actor.role,fee:receipt?ReschedulePolicy.patientFee:0,currency:ReschedulePolicy.currency,paymentId:receipt?.id||null,createdAt:tsNow()});
     Object.assign(appointment,{date,time,durationMinutes});
     delete appointment.rescheduleReservation;
-    notifyPatientActivity(appointment.patientId,'Appointments',{appointmentId});
+    notifyAppointmentTeam(appointment);
     log('RESCHEDULE_APPOINTMENT','Appointments');
     if (CU?.id===actor.id) { closeMo(); navigate(CP); }
   } catch (error) {
@@ -5873,7 +5940,7 @@ function saveBooking() {
     :VIRTUAL_SERVICES.find(item=>item.code===APTSERVICE)||VIRTUAL_SERVICES[0];
   DB.appointments.push({id:'apt'+Date.now(),patientId:CU.id,doctorId:docId,nurseId:CU.assignedNurse||'',date,time,durationMinutes,mode:APTMODE,type:'consultation',serviceCode:service.code,serviceName:service.name,encounterClass:'VR',notes:$('bk-n').value,triageCaseId:BOOKING_TRIAGE?.id,triageSummary:BOOKING_TRIAGE?.summary,status:'scheduled'});
   BOOKING_TRIAGE = null;
-  notifyPatientActivity(CU.id,'Appointments');
+  notifyAppointmentTeam(DB.appointments[DB.appointments.length-1]);
   log('BOOK_APPOINTMENT','Appointments'); closeMo(); navigate(CP);
 }
 
