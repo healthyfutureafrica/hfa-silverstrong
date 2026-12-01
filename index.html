@@ -929,6 +929,7 @@ body:has(#app-wrap:not(.hid)) > .creator-credit{margin-left:252px}
 .sec-codes{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .sec-codes code{display:block;padding:8px 10px;border-radius:8px;background:var(--si-p);border:1px solid var(--bd);font-size:.95rem;text-align:center;letter-spacing:.05em}
 .sec-login-step{display:flex;flex-direction:column;gap:6px}
+#fl [hidden]{display:none!important}
 .sec-login-step h3{font-size:1.05rem}
 /* ════════════ Bright & simple UI (proposal, user feedback Oct 2026) ════════════
    Brighter Cameroon-flag colours, larger text and touch targets, a light sidebar,
@@ -2941,7 +2942,7 @@ async function backendLogin(email, password) {
     if (ApiState.offline) throw new TypeError('offline');
     const button=document.querySelector('#fl > .btn.bp'); if (button) { button.dataset.label=button.textContent; button.disabled=true; button.textContent=t('i_signing_in'); }
     const data=await apiRequest('/api/auth/login','POST',{email,password});
-    if (data.mfaRequired) { HFASecurity.askCode(data.challenge,email,password,data.emailCode); return; } // two-step sign-in
+    if (data.mfaRequired) { HFASecurity.askCode(data.challenge,email,password,data.emailCode,data); return; } // two-step sign-in
     installBackendSession(data); $('lp').value='';
     if (data.user.mfaEnabled || data.user.demoOnly || !ApiState.requireMfa) await HFAOffline.afterOnlineLogin(data.user,password);
     goApp();

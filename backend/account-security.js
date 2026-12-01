@@ -1,4 +1,8 @@
-// Account security: mandatory two-step sign-in (TOTP, RFC 6238) with one-time recovery codes.
+// Account security: mandatory two-step sign-in with one-time recovery codes.
+// - By email (the usual way): at every sign-in, after the password, a 6-digit code is emailed to the account's
+//   address; it works once, for 10 minutes. Turned on by confirming a code sent to that address.
+// - By authenticator app (TOTP, RFC 6238): for people without an email address, or who prefer it. They can also
+//   ask for a code by email at sign-in if their phone is unavailable.
 const { createHmac, randomBytes, randomInt, createCipheriv, createDecipheriv, timingSafeEqual } = require('node:crypto');
 const { z } = require('zod');
 const QRCode = require('qrcode');
@@ -12,7 +16,7 @@ const STEP_SECONDS = 30;
 const CHALLENGE_TTL = 5 * 60 * 1000;
 const MAX_CHALLENGE_ATTEMPTS = 5;
 const RECOVERY_CODES = 8;
-// Backup codes by email (Super Admin, when the phone is unavailable).
+// Codes by email (sign-in and turning two-step sign-in on).
 const EMAIL_CODE_TTL = 10 * 60 * 1000;
 const EMAIL_RESEND_WAIT = 60 * 1000;
 const MAX_EMAIL_SENDS = 3;
@@ -77,7 +81,8 @@ function openSecret(config, userId, sealed) {
 
 function ensureTables(store) {
   const columns = store.db.prepare('PRAGMA table_info(users)').all().map(column => column.name);
-  for (const [name, type] of [['mfa_secret', 'TEXT'], ['mfa_pending_secret', 'TEXT'], ['mfa_enabled_at', 'TEXT'], ['mfa_last_step', 'INTEGER'], ['mfa_recovery', "TEXT NOT NULL DEFAULT '[]'"], ['password_changed_at', 'TEXT']]) {
+  for (const [name, type] of [['mfa_secret', 'TEXT'], ['mfa_pending_secret', 'TEXT'], ['mfa_enabled_at', 'TEXT'], ['mfa_last_step', 'INTEGER'], ['mfa_recovery', "TEXT NOT NULL DEFAULT '[]'"], ['password_changed_at', 'TEXT'],
+    ['mfa_setup_code', 'TEXT'], ['mfa_setup_expires', 'INTEGER'], ['mfa_setup_attempts', 'INTEGER NOT NULL DEFAULT 0'], ['mfa_setup_sent_at', 'INTEGER']]) {
     if (!columns.includes(name)) store.db.exec(`ALTER TABLE users ADD COLUMN ${name} ${type}`);
   }
   store.db.exec(`CREATE TABLE IF NOT EXISTS mfa_challenges (
@@ -105,9 +110,37 @@ function passwordProblem(password, user) {
 
 function installAccountSecurity(app, config, store, authenticated, { authLimit, startSession, sessionPayload, cookieToken, mailer }) {
   ensureTables(store);
-  // Only the Super Admin (every server administrator) may receive sign-in codes by email, and only with a real address.
-  const emailBackupFor = user => mailer && user?.role === 'admin' && /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(user.email || '') && !/\.invalid$/i.test(user.email) ? maskEmail(user.email) : null;
-  const mfaRow = id => store.db.prepare('SELECT mfa_secret,mfa_pending_secret,mfa_enabled_at,mfa_last_step,mfa_recovery FROM users WHERE id=?').get(id);
+  // A real address codes can be sent to (not a placeholder such as name@example.invalid).
+  const emailAddress = user => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(user?.email || '') && !/\.invalid$/i.test(user.email) ? user.email : null;
+  // The masked address sign-in codes go to, when the server can send email and the account has an address.
+  const emailBackupFor = user => mailer && emailAddress(user) ? maskEmail(user.email) : null;
+  const mfaRow = id => store.db.prepare('SELECT mfa_secret,mfa_pending_secret,mfa_enabled_at,mfa_last_step,mfa_recovery,mfa_setup_code,mfa_setup_expires,mfa_setup_attempts,mfa_setup_sent_at FROM users WHERE id=?').get(id);
+  const newRecoveryCodes = () => Array.from({ length: RECOVERY_CODES }, () => randomBytes(5).toString('hex').toUpperCase().match(/.{1,5}/g).join('-'));
+  const codeEmail = (code, purpose) => ({
+    subject: `${code} is your HFA SilverStrong ${purpose === 'setup' ? 'confirmation' : 'sign-in'} code`,
+    text: purpose === 'setup'
+      ? `Your HFA SilverStrong confirmation code is ${code}\n\nType it in the app to receive your sign-in codes by email. It works once, for 10 minutes. If you did not ask for it, change your password now.\n\nVotre code de confirmation HFA SilverStrong est ${code}\n\nSaisissez-le dans l’application pour recevoir vos codes de connexion par e-mail. Il est valable une fois, pendant 10 minutes. Si vous ne l’avez pas demandé, changez votre mot de passe maintenant.`
+      : `Your HFA SilverStrong sign-in code is ${code}\n\nIt works once, for 10 minutes. Somebody entered your password to sign in; if this was not you, change your password now.\n\nVotre code de connexion HFA SilverStrong est ${code}\n\nIl est valable une fois, pendant 10 minutes. Quelqu’un a saisi votre mot de passe pour se connecter ; si ce n’est pas vous, changez votre mot de passe maintenant.`
+  });
+
+  /** Emails a new sign-in code for a pending challenge. Returns { sentTo, expiresIn } or { status, error }. */
+  async function sendSignInCode(pending, user, ip) {
+    const now = Date.now(), tokenHash = pending.token_hash;
+    if (!emailBackupFor(user)) return { status: mailer ? 403 : 503, error: mailer ? 'This account has no email address for sign-in codes' : 'Codes by email are not available on this server yet' };
+    if (pending.attempts >= MAX_CHALLENGE_ATTEMPTS || pending.email_sends >= MAX_EMAIL_SENDS) return { status: 429, error: 'Too many codes sent. Enter your password again later.' };
+    if (pending.email_sent_at && now - pending.email_sent_at < EMAIL_RESEND_WAIT) return { status: 429, error: 'A code was just sent. Wait a minute before asking for another.', retryAfter: Math.ceil((EMAIL_RESEND_WAIT - (now - pending.email_sent_at)) / 1000) };
+    const code = String(randomInt(0, 1000000)).padStart(6, '0');
+    // A new code replaces the previous one; the sign-in stays open long enough to read the email.
+    store.db.prepare('UPDATE mfa_challenges SET email_code_hash=?, email_code_expires=?, email_sends=email_sends+1, email_sent_at=?, expires_at=MAX(expires_at, ?) WHERE token_hash=?')
+      .run(digest(`${tokenHash}:${code}`), now + EMAIL_CODE_TTL, now, now + EMAIL_CODE_TTL, tokenHash);
+    try { await mailer.send({ to: user.email, ...codeEmail(code, 'signin') }); }
+    catch (error) {
+      store.audit(user.id, 'MFA_EMAIL_CODE_FAILED', { targetId: user.id, ip });
+      return { status: 502, error: 'The email could not be sent. Try again in a minute, or use a recovery code.' };
+    }
+    store.audit(user.id, 'MFA_EMAIL_CODE_SENT', { targetId: user.id, ip });
+    return { sentTo: maskEmail(user.email), expiresIn: EMAIL_CODE_TTL / 1000 };
+  }
   const notForSomeoneElse = (request, response, next) => request.impersonator ? response.status(403).json({ error: 'Only the account owner can change sign-in settings' }) : next();
   const storageReady = (request, response, next) => filesConfigured(config) ? next() : response.status(503).json({ error: 'Encrypted storage is not configured' });
 
@@ -152,12 +185,55 @@ function installAccountSecurity(app, config, store, authenticated, { authLimit, 
     const secret = openSecret(config, request.user.id, row.mfa_pending_secret);
     const step = matchTotp(secret, code.replace(/\s/g, ''));
     if (step === null) return response.status(400).json({ error: 'That code is not correct. Check the time on your phone and try the newest code.' });
-    const codes = Array.from({ length: RECOVERY_CODES }, () => randomBytes(5).toString('hex').toUpperCase().match(/.{1,5}/g).join('-'));
+    const codes = newRecoveryCodes();
     store.db.prepare('UPDATE users SET mfa_secret=?, mfa_pending_secret=NULL, mfa_enabled_at=?, mfa_last_step=?, mfa_recovery=? WHERE id=?')
       .run(row.mfa_pending_secret, new Date().toISOString(), step, JSON.stringify(codes.map(value => digest(value))), request.user.id);
-    store.audit(request.user.id, 'MFA_ENABLED', { targetId: request.user.id, ip: request.ip });
+    store.audit(request.user.id, 'MFA_ENABLED', { targetId: request.user.id, details: { method: 'authenticator_app' }, ip: request.ip });
     const user = store.user(request.user.id);
     response.json({ recoveryCodes: codes, ...sessionPayload(user) });
+  });
+
+  // Which ways of receiving codes this account can use (shown on the Account security page).
+  app.get('/api/v1/account/mfa/options', authenticated, (request, response) => {
+    const row = mfaRow(request.user.id);
+    response.json({ email: emailAddress(request.user) ? maskEmail(request.user.email) : null, emailAvailable: !!mailer,
+      method: row.mfa_enabled_at ? (row.mfa_secret ? 'authenticator_app' : 'email') : null });
+  });
+
+  // Turning on codes by email, step 1: a confirmation code to the account's address (a minute between emails).
+  app.post('/api/v1/account/mfa/email/start', authLimit, authenticated, notForSomeoneElse, async (request, response) => {
+    const row = mfaRow(request.user.id), now = Date.now();
+    if (row.mfa_enabled_at) return response.status(409).json({ error: 'Two-step sign-in is already on' });
+    if (!emailAddress(request.user)) return response.status(400).json({ error: 'Your account has no email address. Use an authenticator app instead.' });
+    if (!mailer) return response.status(503).json({ error: 'Codes by email are not available on this server yet. Use an authenticator app for now.' });
+    if (row.mfa_setup_sent_at && now - row.mfa_setup_sent_at < EMAIL_RESEND_WAIT) return response.status(429).json({ error: 'A code was just sent. Wait a minute before asking for another.', retryAfter: Math.ceil((EMAIL_RESEND_WAIT - (now - row.mfa_setup_sent_at)) / 1000) });
+    const code = String(randomInt(0, 1000000)).padStart(6, '0');
+    store.db.prepare('UPDATE users SET mfa_setup_code=?, mfa_setup_expires=?, mfa_setup_attempts=0, mfa_setup_sent_at=? WHERE id=?')
+      .run(digest(`setup:${request.user.id}:${code}`), now + EMAIL_CODE_TTL, now, request.user.id);
+    try { await mailer.send({ to: request.user.email, ...codeEmail(code, 'setup') }); }
+    catch (error) {
+      store.db.prepare('UPDATE users SET mfa_setup_code=NULL, mfa_setup_sent_at=NULL WHERE id=?').run(request.user.id);
+      return response.status(502).json({ error: 'The email could not be sent. Try again in a minute.' });
+    }
+    response.json({ sentTo: maskEmail(request.user.email), expiresIn: EMAIL_CODE_TTL / 1000 });
+  });
+
+  // Step 2: the code from that email turns two-step sign-in on; recovery codes are shown once.
+  app.post('/api/v1/account/mfa/email/confirm', authLimit, authenticated, notForSomeoneElse, (request, response) => {
+    const { code } = z.object({ code: z.string().trim().max(10) }).strict().parse(request.body);
+    const row = mfaRow(request.user.id);
+    if (row.mfa_enabled_at) return response.status(409).json({ error: 'Two-step sign-in is already on' });
+    if (!row.mfa_setup_code || row.mfa_setup_expires < Date.now() || row.mfa_setup_attempts >= MAX_CHALLENGE_ATTEMPTS) return response.status(409).json({ error: 'This code has expired. Ask for a new one.' });
+    const given = digest(`setup:${request.user.id}:${code.replace(/\s/g, '')}`);
+    if (!timingSafeEqual(Buffer.from(given), Buffer.from(row.mfa_setup_code))) {
+      store.db.prepare('UPDATE users SET mfa_setup_attempts=mfa_setup_attempts+1 WHERE id=?').run(request.user.id);
+      return response.status(400).json({ error: 'That code is not correct. Use the newest email.' });
+    }
+    const codes = newRecoveryCodes();
+    store.db.prepare('UPDATE users SET mfa_secret=NULL, mfa_pending_secret=NULL, mfa_enabled_at=?, mfa_recovery=?, mfa_setup_code=NULL, mfa_setup_expires=NULL, mfa_setup_attempts=0, mfa_setup_sent_at=NULL WHERE id=?')
+      .run(new Date().toISOString(), JSON.stringify(codes.map(value => digest(value))), request.user.id);
+    store.audit(request.user.id, 'MFA_ENABLED', { targetId: request.user.id, details: { method: 'email' }, ip: request.ip });
+    response.json({ recoveryCodes: codes, ...sessionPayload(store.user(request.user.id)) });
   });
 
   app.post('/api/v1/account/mfa/disable', authLimit, authenticated, notForSomeoneElse, (request, response) =>
@@ -165,36 +241,21 @@ function installAccountSecurity(app, config, store, authenticated, { authLimit, 
 
   // Whether backup codes by email are ready for this account (shown on the Account security page).
   app.get('/api/v1/account/mfa/email-backup', authenticated, (request, response) => {
-    response.json({ eligible: request.user.role === 'admin', sentTo: emailBackupFor(request.user), configured: !!mailer });
+    response.json({ eligible: !!emailAddress(request.user), sentTo: emailBackupFor(request.user), configured: !!mailer });
   });
 
-  // Sign-in step 2, backup: a one-time code sent to the Super Admin's email when the phone is unavailable.
-  // The password has already been checked (the challenge exists); at most 3 emails per sign-in, a minute apart.
+  // Sign-in step 2: a one-time code by email (sent automatically for accounts that use email; on request for
+  // authenticator-app users whose phone is unavailable). The password has already been checked (the challenge
+  // exists); at most 3 emails per sign-in, a minute apart.
   app.post('/api/auth/mfa/email', authLimit, async (request, response) => {
     const { challenge } = z.object({ challenge: z.string().min(20).max(200) }).strict().parse(request.body);
-    const tokenHash = digest(challenge), now = Date.now();
-    const pending = store.db.prepare('SELECT * FROM mfa_challenges WHERE token_hash=? AND expires_at>?').get(tokenHash, now);
+    const pending = store.db.prepare('SELECT * FROM mfa_challenges WHERE token_hash=? AND expires_at>?').get(digest(challenge), Date.now());
     if (!pending) return response.status(401).json({ error: 'This sign-in has expired. Enter your password again.' });
     const user = store.user(pending.user_id);
-    if (!user || user.status !== 'active' || !mfaRow(user.id)?.mfa_secret) return response.status(401).json({ error: 'Sign in again' });
-    if (!emailBackupFor(user)) return response.status(403).json({ error: 'Codes by email are not available for this account' });
-    if (pending.attempts >= MAX_CHALLENGE_ATTEMPTS || pending.email_sends >= MAX_EMAIL_SENDS) return response.status(429).json({ error: 'Too many codes sent. Enter your password again later.' });
-    if (pending.email_sent_at && now - pending.email_sent_at < EMAIL_RESEND_WAIT) return response.status(429).json({ error: 'A code was just sent. Wait a minute before asking for another.', retryAfter: Math.ceil((EMAIL_RESEND_WAIT - (now - pending.email_sent_at)) / 1000) });
-    const code = String(randomInt(0, 1000000)).padStart(6, '0');
-    // A new code replaces the previous one; the sign-in stays open long enough to read the email.
-    store.db.prepare('UPDATE mfa_challenges SET email_code_hash=?, email_code_expires=?, email_sends=email_sends+1, email_sent_at=?, expires_at=MAX(expires_at, ?) WHERE token_hash=?')
-      .run(digest(`${tokenHash}:${code}`), now + EMAIL_CODE_TTL, now, now + EMAIL_CODE_TTL, tokenHash);
-    try {
-      await mailer.send({
-        to: user.email, subject: `${code} is your HFA SilverStrong sign-in code`,
-        text: `Your HFA SilverStrong sign-in code is ${code}\n\nIt works once, for 10 minutes. Somebody entered your password to sign in; if this was not you, change your password now.\n\nVotre code de connexion HFA SilverStrong est ${code}\n\nIl est valable une fois, pendant 10 minutes. Quelqu’un a saisi votre mot de passe pour se connecter ; si ce n’est pas vous, changez votre mot de passe maintenant.`
-      });
-    } catch (error) {
-      store.audit(user.id, 'MFA_EMAIL_CODE_FAILED', { targetId: user.id, ip: request.ip });
-      return response.status(502).json({ error: 'The email could not be sent. Use your authenticator app or a recovery code.' });
-    }
-    store.audit(user.id, 'MFA_EMAIL_CODE_SENT', { targetId: user.id, ip: request.ip });
-    response.json({ sentTo: maskEmail(user.email), expiresIn: EMAIL_CODE_TTL / 1000 });
+    if (!user || !['active', 'pending_approval'].includes(user.status) || !mfaRow(user.id)?.mfa_enabled_at) return response.status(401).json({ error: 'Sign in again' });
+    const result = await sendSignInCode(pending, user, request.ip);
+    if (result.status) return response.status(result.status).json({ error: result.error, ...(result.retryAfter ? { retryAfter: result.retryAfter } : {}) });
+    response.json(result);
   });
 
   // Sign-in step 2: the code (or a one-time recovery code) for a pending challenge.
@@ -205,11 +266,11 @@ function installAccountSecurity(app, config, store, authenticated, { authLimit, 
     if (!pending) return response.status(401).json({ error: 'This sign-in has expired. Enter your password again.' });
     if (pending.attempts >= MAX_CHALLENGE_ATTEMPTS) { store.db.prepare('DELETE FROM mfa_challenges WHERE token_hash=?').run(tokenHash); return response.status(429).json({ error: 'Too many wrong codes. Enter your password again.' }); }
     const user = store.user(pending.user_id), row = mfaRow(pending.user_id);
-    if (!user || !['active', 'pending_approval'].includes(user.status) || !row.mfa_secret) return response.status(401).json({ error: 'Sign in again' });
+    if (!user || !['active', 'pending_approval'].includes(user.status) || !row.mfa_enabled_at) return response.status(401).json({ error: 'Sign in again' });
     const cleaned = code.replace(/\s/g, '').toUpperCase();
     let ok = false;
     if (/^\d{6}$/.test(cleaned)) {
-      const step = matchTotp(openSecret(config, user.id, row.mfa_secret), cleaned);
+      const step = row.mfa_secret ? matchTotp(openSecret(config, user.id, row.mfa_secret), cleaned) : null;
       // A code can be used only once (replay protection).
       if (step !== null && step > (row.mfa_last_step ?? -1)) { ok = true; store.db.prepare('UPDATE users SET mfa_last_step=? WHERE id=?').run(step, user.id); }
       // Otherwise, the code sent by email for this sign-in (valid once, 10 minutes).
@@ -234,11 +295,18 @@ function installAccountSecurity(app, config, store, authenticated, { authLimit, 
   return {
     /** Called by the password sign-in: users with two-step sign-in get a challenge instead of a session. */
     challengeFor(user) {
-      if (!mfaRow(user.id)?.mfa_secret) return null;
+      if (!mfaRow(user.id)?.mfa_enabled_at) return null;
       const token = randomBytes(32).toString('hex');
       store.db.prepare('DELETE FROM mfa_challenges WHERE user_id=? OR expires_at<?').run(user.id, Date.now());
       store.db.prepare('INSERT INTO mfa_challenges (token_hash,user_id,expires_at) VALUES (?,?,?)').run(digest(token), user.id, Date.now() + CHALLENGE_TTL);
       return token;
+    },
+    /** 'email' or 'authenticator_app'. */
+    methodFor: user => mfaRow(user.id)?.mfa_secret ? 'authenticator_app' : 'email',
+    /** For accounts that use email: sends the sign-in code right after the password. Returns the result. */
+    async sendFirstCode(challenge, user, ip) {
+      const pending = store.db.prepare('SELECT * FROM mfa_challenges WHERE token_hash=?').get(digest(challenge));
+      return sendSignInCode(pending, user, ip);
     },
     mfaEnabled: userId => !!mfaRow(userId)?.mfa_enabled_at,
     /** The masked address a backup code can be sent to, or null. */

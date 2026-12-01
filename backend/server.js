@@ -425,9 +425,15 @@ function createApp(config, store, provider) {
       store.audit(user.id, 'SIGN_IN_FAILED', { targetId: user.id, details: { reason: `account_${user.status}` }, ip: request.ip });
       return response.status(403).json({ error: 'Account is not active; administrator review may be required' });
     }
-    // Two-step sign-in: no session until the code from the authenticator app is checked (POST /api/auth/mfa).
+    // Two-step sign-in: no session until the code (by email, or from the authenticator app) is checked (POST /api/auth/mfa).
     const challenge = security.challengeFor(user);
-    if (challenge) return response.json({ mfaRequired: true, challenge, emailCode: security.emailBackupFor(user) });
+    if (challenge) {
+      const method = security.methodFor(user);
+      // Accounts that use email get their code straight away; if it cannot be sent, the screen says so and offers to resend.
+      const sent = method === 'email' ? await security.sendFirstCode(challenge, user, request.ip) : null;
+      return response.json({ mfaRequired: true, challenge, method, emailCode: security.emailBackupFor(user),
+        ...(sent ? (sent.status ? { sendError: sent.error } : { codeSentTo: sent.sentTo }) : {}) });
+    }
     store.audit(user.id, 'SIGNED_IN', { targetId: user.id, details: { method: 'password' }, ip: request.ip });
     startSession(response, user);
     response.json(config.requireMfa ? mfaSetupPayload(user) : sessionPayload(user));

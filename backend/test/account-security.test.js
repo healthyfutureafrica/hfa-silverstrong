@@ -177,12 +177,12 @@ test('Super Admin backup: a sign-in code by email when the phone is unavailable'
     // The code worked once, for that sign-in only.
     const second = await login(client(app.base), 'owner@example.com', 'Synthetic-admin-pass-9');
     assert.equal((await client(app.base).call('/api/auth/mfa', { challenge: second.challenge, code })).status, 401);
-    // A wrong challenge or a non-admin account gets nothing.
+    // A wrong challenge gets nothing; every account with an email address (not only the Super Admin) can ask for one.
     assert.equal((await client(app.base).call('/api/auth/mfa/email', { challenge: 'x'.repeat(64) })).status, 401);
     const nurse = await login(client(app.base), 'nurse-mail@example.com', 'Synthetic-nurse-pass-9');
-    assert.equal(nurse.emailCode, null);
-    assert.equal((await client(app.base).call('/api/auth/mfa/email', { challenge: nurse.challenge })).status, 403);
-    assert.equal(sent.length, 1);
+    assert.equal(nurse.method, 'authenticator_app');
+    assert.equal(nurse.emailCode, 'nu••••••••@example.com');
+    assert.equal(sent.length, 1, 'app users get an email only when they ask for one');
     // A mail failure says so and points to the other options.
     failing = true;
     const third = await login(client(app.base), 'owner@example.com', 'Synthetic-admin-pass-9');
@@ -199,5 +199,73 @@ test('without an email service the backup is not offered', async () => {
     const browser = client(app.base);
     await browser.call('/api/auth/login', { email: 'owner2@example.com', password: 'Synthetic-admin-pass-9' });
     assert.deepEqual(await (await browser.call('/api/v1/account/mfa/email-backup')).json(), { eligible: true, sentTo: null, configured: false });
+  } finally { await app.close(); }
+});
+
+test('codes by email: turning it on with a confirmation code, then a code emailed at every sign-in', async () => {
+  const sent = [];
+  const app = await start({ requireMfa: true, mailTransport: { sendMail: async message => { sent.push(message); } } });
+  try {
+    const patient = app.store.createUser({ name: 'Synthetic Patient', email: 'patient-mail@example.com', role: 'patient', profile: { subscription: { tier: 'standard', status: 'active', renewalDate: '2099-12-31' } } }, await hashPassword('Synthetic-patient-pass-9'), 'active');
+    app.store.createUser({ name: 'Synthetic No Email', email: 'no-email@example.invalid', role: 'patient' }, await hashPassword('Synthetic-patient-pass-9'), 'active');
+    const browser = client(app.base);
+    assert.equal((await (await browser.call('/api/auth/login', { email: 'patient-mail@example.com', password: 'Synthetic-patient-pass-9' })).json()).mfaSetupRequired, true);
+    assert.deepEqual(await (await browser.call('/api/v1/account/mfa/options')).json(), { email: 'pa••••••••••@example.com', emailAvailable: true, method: null });
+    assert.equal(sent.length, 0, 'nothing is emailed until two-step sign-in is turned on');
+
+    // Turning it on: a confirmation code to the account's own address.
+    const started = await browser.call('/api/v1/account/mfa/email/start', {});
+    assert.equal(started.status, 200);
+    assert.equal(sent[0].to, 'patient-mail@example.com');
+    assert.match(sent[0].subject, /^\d{6} is your HFA SilverStrong confirmation code$/);
+    const setupCode = sent[0].subject.slice(0, 6);
+    assert.equal((await browser.call('/api/v1/account/mfa/email/start', {})).status, 429, 'a minute between emails');
+    assert.equal((await browser.call('/api/v1/account/mfa/email/confirm', { code: setupCode === '000000' ? '111111' : '000000' })).status, 400);
+    const enabled = await browser.call('/api/v1/account/mfa/email/confirm', { code: setupCode });
+    assert.equal(enabled.status, 200);
+    const body = await enabled.json();
+    assert.equal(body.user.mfaEnabled, true);
+    assert.equal(body.recoveryCodes.length, 8);
+    assert.equal((await browser.call('/api/notifications')).status, 200, 'the portal opens once it is on');
+    assert.equal((await (await browser.call('/api/v1/account/mfa/options')).json()).method, 'email');
+
+    // Every later sign-in: the code is emailed right after the password, and works once.
+    const later = client(app.base);
+    const login = await (await later.call('/api/auth/login', { email: 'patient-mail@example.com', password: 'Synthetic-patient-pass-9' })).json();
+    assert.equal(login.mfaRequired, true);
+    assert.equal(login.method, 'email');
+    assert.equal(login.codeSentTo, 'pa••••••••••@example.com');
+    assert.equal(sent.length, 2);
+    assert.match(sent[1].subject, /^\d{6} is your HFA SilverStrong sign-in code$/);
+    assert.equal((await later.call('/api/session')).status, 401, 'no session before the code');
+    const code = sent[1].subject.slice(0, 6);
+    assert.equal((await later.call('/api/auth/mfa/email', { challenge: login.challenge })).status, 429, 'resend waits a minute');
+    assert.equal((await later.call('/api/auth/mfa', { challenge: login.challenge, code })).status, 200);
+    assert.equal((await later.call('/api/notifications')).status, 200);
+    // A recovery code also works when the email cannot be opened.
+    const lost = client(app.base);
+    const again = await (await lost.call('/api/auth/login', { email: 'patient-mail@example.com', password: 'Synthetic-patient-pass-9' })).json();
+    assert.equal((await lost.call('/api/auth/mfa', { challenge: again.challenge, code })).status, 401, 'an old code does not work for a new sign-in');
+    assert.equal((await lost.call('/api/auth/mfa', { challenge: again.challenge, code: body.recoveryCodes[0] })).status, 200);
+    const actions = app.store.auditLog(100).filter(entry => entry.targetId === patient.id).map(entry => entry.action);
+    for (const action of ['MFA_ENABLED', 'MFA_EMAIL_CODE_SENT', 'MFA_EMAIL_CODE_USED', 'MFA_RECOVERY_CODE_USED']) assert.ok(actions.includes(action), action);
+
+    // An account without a real address is pointed to the authenticator app.
+    const noEmail = client(app.base);
+    await noEmail.call('/api/auth/login', { email: 'no-email@example.invalid', password: 'Synthetic-patient-pass-9' });
+    assert.equal((await (await noEmail.call('/api/v1/account/mfa/options')).json()).email, null);
+    assert.equal((await noEmail.call('/api/v1/account/mfa/email/start', {})).status, 400);
+  } finally { await app.close(); }
+});
+
+test('codes by email need an email service; without one the app is offered instead', async () => {
+  const app = await start({ requireMfa: true });
+  try {
+    app.store.createUser({ name: 'Synthetic Patient', email: 'patient-nomail@example.com', role: 'patient' }, await hashPassword('Synthetic-patient-pass-9'), 'active');
+    const browser = client(app.base);
+    await browser.call('/api/auth/login', { email: 'patient-nomail@example.com', password: 'Synthetic-patient-pass-9' });
+    assert.deepEqual(await (await browser.call('/api/v1/account/mfa/options')).json(), { email: 'pa••••••••••••@example.com', emailAvailable: false, method: null });
+    assert.equal((await browser.call('/api/v1/account/mfa/email/start', {})).status, 503);
+    assert.equal((await browser.call('/api/v1/account/mfa/setup', {})).status, 200, 'the authenticator app still works');
   } finally { await app.close(); }
 });

@@ -1,9 +1,10 @@
-// Account security for every user: password and mandatory two-step sign-in (authenticator app codes).
+// Account security for every user: password and mandatory two-step sign-in. Codes come by email (the usual way)
+// or from an authenticator app (for accounts without an email address, or by choice).
 (function () {
   const esc = window.hfaEscape, tf = window.hfaFormat;
 
   Object.assign(T.en, {
-    sec_nav: 'Account security', sec_title: 'Secure your account', sec_intro: 'Set up an authenticator app to finish signing in. Two-step sign-in is required for every HFA account.',
+    sec_nav: 'Account security', sec_title: 'Secure your account', sec_intro: 'Turn on two-step sign-in to finish signing in: each time you sign in, we email you a 6-digit code. It is required for every HFA account.',
     sec_pw_title: 'Change password', sec_pw_current: 'Current password', sec_pw_new: 'New password', sec_pw_confirm: 'Repeat the new password',
     sec_pw_rules: 'At least 12 characters. Three or four unrelated words work well, e.g. “mango river lantern 47”. Avoid your name, email and common passwords.',
     sec_pw_save: 'Change password', sec_pw_saving: 'Saving…', sec_pw_done: 'Password changed. Your other devices have been signed out.',
@@ -25,10 +26,18 @@
     sec_login_email_wait: 'Send another code in {seconds} s', sec_login_email_again: 'Send another code by email',
     sec_mfa_email_ready: 'Backup if your phone is unavailable: a sign-in code by email to {email}.',
     sec_mfa_email_off: 'Backup by email: not set up yet. The server needs an email service (SMTP_HOST, SMTP_USER, SMTP_PASS, MAIL_FROM in .env).',
-    sec_offline_mfa: 'Connect to the internet to sign in with your password and authenticator code. Offline sign-in is available only for demo accounts.'
+    sec_offline_mfa: 'Connect to the internet to sign in with your password and authenticator code. Offline sign-in is available only for demo accounts.',
+    sec_mfa_on_email: 'On since {date}. Each time you sign in, we email a 6-digit code to {email}.',
+    sec_mfa_email_start: 'Email me a code at {email}', sec_mfa_email_sent: 'We sent a 6-digit code to {email}. Type it below to turn on two-step sign-in. It works for 10 minutes; check your spam folder if it has not arrived.',
+    sec_mfa_email_code: 'Code from the email', sec_mfa_email_again: 'Send another code', sec_mfa_email_wait: 'Send another code in {seconds} s',
+    sec_mfa_use_app: 'Use an authenticator app instead', sec_mfa_no_email: 'Your account has no email address, so codes cannot be emailed. Use an authenticator app on your phone instead.',
+    sec_mfa_email_unavailable: 'Codes by email are not available on this server yet. Use an authenticator app for now.',
+    sec_mfa_recovery_body_email: 'If you cannot open your email, each of these codes lets you sign in once. Write them down or store them somewhere safe. They will not be shown again.',
+    sec_login_email_title: 'Check your email', sec_login_email_body: 'We sent a 6-digit sign-in code to {email}. Type it below; it works once, for 10 minutes. Check your spam folder if it has not arrived.',
+    sec_login_email_recovery: 'Cannot get the email? Type one of your recovery codes instead.'
   });
   Object.assign(T.fr, {
-    sec_nav: 'Sécurité du compte', sec_title: 'Sécurisez votre compte', sec_intro: 'Configurez une application d’authentification pour terminer la connexion. La connexion en deux étapes est obligatoire pour tous les comptes HFA.',
+    sec_nav: 'Sécurité du compte', sec_title: 'Sécurisez votre compte', sec_intro: 'Activez la connexion en deux étapes pour terminer la connexion : à chaque connexion, nous vous envoyons un code à 6 chiffres par e-mail. Elle est obligatoire pour tous les comptes HFA.',
     sec_pw_title: 'Changer le mot de passe', sec_pw_current: 'Mot de passe actuel', sec_pw_new: 'Nouveau mot de passe', sec_pw_confirm: 'Répétez le nouveau mot de passe',
     sec_pw_rules: 'Au moins 12 caractères. Trois ou quatre mots sans lien fonctionnent bien, par ex. « mangue rivière lanterne 47 ». Évitez votre nom, votre e-mail et les mots de passe courants.',
     sec_pw_save: 'Changer le mot de passe', sec_pw_saving: 'Enregistrement…', sec_pw_done: 'Mot de passe changé. Vos autres appareils ont été déconnectés.',
@@ -50,7 +59,15 @@
     sec_login_email_wait: 'Nouveau code possible dans {seconds} s', sec_login_email_again: 'Envoyer un autre code par e-mail',
     sec_mfa_email_ready: 'Secours si votre téléphone est indisponible : un code de connexion par e-mail à {email}.',
     sec_mfa_email_off: 'Secours par e-mail : pas encore configuré. Le serveur a besoin d’un service e-mail (SMTP_HOST, SMTP_USER, SMTP_PASS, MAIL_FROM dans .env).',
-    sec_offline_mfa: 'Connectez-vous à Internet pour utiliser votre mot de passe et votre code d’authentification. La connexion hors ligne est réservée aux comptes de démonstration.'
+    sec_offline_mfa: 'Connectez-vous à Internet pour utiliser votre mot de passe et votre code d’authentification. La connexion hors ligne est réservée aux comptes de démonstration.',
+    sec_mfa_on_email: 'Activée depuis le {date}. À chaque connexion, nous envoyons un code à 6 chiffres à {email}.',
+    sec_mfa_email_start: 'M’envoyer un code à {email}', sec_mfa_email_sent: 'Nous avons envoyé un code à 6 chiffres à {email}. Saisissez-le ci-dessous pour activer la connexion en deux étapes. Il est valable 10 minutes ; vérifiez vos courriers indésirables s’il n’est pas arrivé.',
+    sec_mfa_email_code: 'Code reçu par e-mail', sec_mfa_email_again: 'Envoyer un autre code', sec_mfa_email_wait: 'Nouveau code possible dans {seconds} s',
+    sec_mfa_use_app: 'Utiliser plutôt une application d’authentification', sec_mfa_no_email: 'Votre compte n’a pas d’adresse e-mail : les codes ne peuvent pas être envoyés par e-mail. Utilisez plutôt une application d’authentification sur votre téléphone.',
+    sec_mfa_email_unavailable: 'Les codes par e-mail ne sont pas encore disponibles sur ce serveur. Utilisez une application d’authentification pour l’instant.',
+    sec_mfa_recovery_body_email: 'Si vous ne pouvez pas ouvrir vos e-mails, chacun de ces codes permet de vous connecter une fois. Notez-les ou rangez-les en lieu sûr. Ils ne seront plus affichés.',
+    sec_login_email_title: 'Consultez vos e-mails', sec_login_email_body: 'Nous avons envoyé un code de connexion à 6 chiffres à {email}. Saisissez-le ci-dessous ; il est valable une fois, pendant 10 minutes. Vérifiez vos courriers indésirables s’il n’est pas arrivé.',
+    sec_login_email_recovery: 'Pas d’e-mail ? Saisissez plutôt un de vos codes de secours.'
   });
 
   const needsMfa = () => ApiState.enabled && ApiState.requireMfa && !CU?.demoOnly && !CU?.mfaEnabled && !window.HFA_IMPERSONATED_BY;
@@ -69,11 +86,66 @@
   function mfaCard() {
     if (CU.demoOnly) return `<p class="mu">${esc(t('sec_mfa_demo'))}</p>`;
     if (!ApiState.enabled) return `<p class="mu">${esc(t('sec_mfa_demo'))}</p>`;
-    if (CU.mfaEnabled) {
-      return `<p>✅ ${esc(tf('sec_mfa_on', { date: String(CU.mfaEnabledAt || '').slice(0, 10) || '—' }))}</p>`;
+    if (CU.mfaEnabled) return `<p id="sec-mfa-state">✅ ${esc(tf('sec_mfa_on', { date: String(CU.mfaEnabledAt || '').slice(0, 10) || '—' }))}</p>`;
+    return `<div class="alt ae">${esc(t('sec_mfa_admin_required'))}</div><p class="mu">${esc(t('sec_mfa_off'))}</p><div id="sec-mfa-flow"></div>`;
+  }
+
+  // Which way to offer: codes by email when the account has an address and the server can send email;
+  // otherwise (or by choice) an authenticator app.
+  async function showOptions() {
+    let options = { email: null, emailAvailable: false, method: null };
+    try { options = await apiRequest('/api/v1/account/mfa/options'); } catch (error) { /* offer the app */ }
+    const flow = document.getElementById('sec-mfa-flow'), state = document.getElementById('sec-mfa-state');
+    if (state && options.method === 'email') state.textContent = `✅ ${tf('sec_mfa_on_email', { date: String(CU.mfaEnabledAt || '').slice(0, 10) || '—', email: options.email || '' })}`;
+    if (!flow) return;
+    const byEmail = !!(options.email && options.emailAvailable);
+    const app = `<button type="button" class="btn ${byEmail ? 'bgh' : 'bp'} mt8" onclick="HFASecurity.startSetup()">📱 ${esc(byEmail ? t('sec_mfa_use_app') : t('sec_mfa_start'))}</button>`;
+    flow.innerHTML = byEmail
+      ? `<button type="button" class="btn bp mt8" id="sec-email-start" onclick="HFASecurity.startEmailSetup()">✉️ ${esc(tf('sec_mfa_email_start', { email: options.email }))}</button><div>${app}</div>`
+      : `<p class="mu sm">${esc(t(options.email ? 'sec_mfa_email_unavailable' : 'sec_mfa_no_email'))}</p>${app}`;
+  }
+
+  // A resend button that waits before it can be used again.
+  function waitButton(id, againKey, waitKey, seconds) {
+    const tick = () => {
+      const button = document.getElementById(id); if (!button) return;
+      if (seconds <= 0) { button.disabled = false; button.textContent = `✉️ ${t(againKey)}`; return; }
+      button.disabled = true; button.textContent = `✉️ ${tf(waitKey, { seconds: seconds-- })}`; setTimeout(tick, 1000);
+    };
+    tick();
+  }
+
+  // Codes by email, step 1: the server emails a confirmation code to the account's address.
+  async function startEmailSetup() {
+    const flow = document.getElementById('sec-mfa-flow'); if (!flow) return;
+    const button = document.getElementById('sec-email-again') || document.getElementById('sec-email-start');
+    if (button) button.disabled = true;
+    try {
+      const sent = await apiRequest('/api/v1/account/mfa/email/start', 'POST', {});
+      if (!document.getElementById('sec-email-sent')) {
+        flow.innerHTML = `<p class="mu sm" id="sec-email-sent"></p>${field('sec-mfa-code', t('sec_mfa_email_code'), 'text', 'inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*"')}
+          <div id="sec-mfa-msg"></div><button type="button" class="btn bp" id="sec-email-confirm" onclick="HFASecurity.confirmEmailSetup()">${esc(t('sec_mfa_confirm'))}</button>
+          <div><button type="button" class="btn bs mt8" id="sec-email-again" onclick="HFASecurity.startEmailSetup()"></button></div>
+          <div><button type="button" class="btn bgh mt8" onclick="HFASecurity.startSetup()">📱 ${esc(t('sec_mfa_use_app'))}</button></div>`;
+        document.getElementById('sec-mfa-code').addEventListener('keydown', event => { if (event.key === 'Enter') confirmEmailSetup(); });
+      }
+      document.getElementById('sec-email-sent').textContent = tf('sec_mfa_email_sent', { email: sent.sentTo });
+      message('sec-mfa-msg', '');
+      document.getElementById('sec-mfa-code').focus();
+      waitButton('sec-email-again', 'sec_mfa_email_again', 'sec_mfa_email_wait', 60);
+    } catch (error) {
+      if (document.getElementById('sec-mfa-msg')) message('sec-mfa-msg', error.message);
+      else { flow.querySelector('.sec-flow-error')?.remove(); flow.insertAdjacentHTML('beforeend', `<div class="alt ae sec-flow-error" role="alert">${esc(error.message)}</div>`); }
+      if (button) button.disabled = false;
     }
-    return `<div class="alt ae">${esc(t('sec_mfa_admin_required'))}</div><p class="mu">${esc(t('sec_mfa_off'))}</p>
-      <div id="sec-mfa-flow"><button type="button" class="btn bp mt8" onclick="HFASecurity.startSetup()">${esc(t('sec_mfa_start'))}</button></div>`;
+  }
+
+  // Step 2: the code from the email turns two-step sign-in on.
+  async function confirmEmailSetup() {
+    try {
+      const result = await apiRequest('/api/v1/account/mfa/email/confirm', 'POST', { code: $('sec-mfa-code').value });
+      showRecovery(result, 'sec_mfa_recovery_body_email');
+    } catch (error) { message('sec-mfa-msg', error.message); }
   }
 
   function renderPage(pc) {
@@ -93,11 +165,14 @@
       </div>
     </div>`;
     document.getElementById('sec-pw-form').addEventListener('submit', changePassword);
-    if (ApiState.enabled && CU.role === 'admin' && !window.HFA_IMPERSONATED_BY) {
-      apiRequest('/api/v1/account/mfa/email-backup').then(status => {
-        document.getElementById('sec-mfa-card')?.insertAdjacentHTML('beforeend', `<p class="mu sm mt8" id="sec-mfa-email">✉️ ${esc(status.sentTo ? tf('sec_mfa_email_ready', { email: status.sentTo }) : t('sec_mfa_email_off'))}</p>`);
+    if (ApiState.enabled && !CU.demoOnly && !window.HFA_IMPERSONATED_BY) showOptions().then(() => {
+      // Authenticator-app users: whether a code by email is available when the phone is not.
+      if (!CU.mfaEnabled) return;
+      apiRequest('/api/v1/account/mfa/options').then(options => {
+        if (options.method !== 'authenticator_app' || !options.email) return;
+        document.getElementById('sec-mfa-card')?.insertAdjacentHTML('beforeend', `<p class="mu sm mt8" id="sec-mfa-email">✉️ ${esc(options.emailAvailable ? tf('sec_mfa_email_ready', { email: options.email }) : t('sec_mfa_email_off'))}</p>`);
       }).catch(() => {});
-    }
+    });
   }
 
   async function changePassword(event) {
@@ -124,7 +199,7 @@
   }
 
   async function startSetup() {
-    const flow = document.getElementById('sec-mfa-flow');
+    const flow = document.getElementById('sec-mfa-flow'); if (!flow) return;
     try {
       const setup = await apiRequest('/api/v1/account/mfa/setup', 'POST', {});
       flow.innerHTML = `<ol class="sec-steps">
@@ -139,15 +214,20 @@
   async function confirmSetup() {
     try {
       const result = await apiRequest('/api/v1/account/mfa/enable', 'POST', { code: $('sec-mfa-code').value });
+      showRecovery(result, 'sec_mfa_recovery_body');
+    } catch (error) { message('sec-mfa-msg', error.message); }
+  }
+
+  // Two-step sign-in is on: the one-time recovery codes are shown once.
+  function showRecovery(result, bodyKey) {
       installBackendSession(result);
       const codes = result.recoveryCodes;
-      document.getElementById('sec-mfa-flow').innerHTML = `<div class="sec-recovery"><h3>${esc(t('sec_mfa_recovery_title'))}</h3><p>${esc(t('sec_mfa_recovery_body'))}</p>
+      document.getElementById('sec-mfa-flow').innerHTML = `<div class="sec-recovery"><h3>${esc(t('sec_mfa_recovery_title'))}</h3><p>${esc(t(bodyKey))}</p>
         <ul class="sec-codes">${codes.map(code => `<li><code>${esc(code)}</code></li>`).join('')}</ul>
         <div class="pc-actions"><button type="button" class="btn bs" id="sec-copy">${esc(t('sec_mfa_copy'))}</button><button type="button" class="btn bp" onclick="buildSidebar();navigate('security')">${esc(t('sec_mfa_saved'))}</button></div></div>`;
       document.getElementById('sec-copy').addEventListener('click', event => {
         navigator.clipboard?.writeText(codes.join('\n')).then(() => { event.target.textContent = t('sec_mfa_copied'); }).catch(() => {});
       });
-    } catch (error) { message('sec-mfa-msg', error.message); }
   }
 
   function showDisable() {
@@ -167,19 +247,22 @@
 
   // Sign-in step 2 (shown in the sign-in form when the server asks for a code).
   let pending = null;
-  // emailCode: the masked address the server can send a backup code to (Super Admin), or null.
-  function askCode(challenge, email, password, emailCode = null) {
+  // emailCode: the masked address codes can be sent to, or null. info: { method, codeSentTo, sendError } from the server:
+  // accounts that use email already have their code on its way; authenticator-app users can ask for one.
+  function askCode(challenge, email, password, emailCode = null, info = {}) {
     pending = { challenge, email, password };
+    const byEmail = info.method === 'email';
     $('amsg').innerHTML = '';
     const form = $('fl');
     form.dataset.mfa = '1';
     [...form.children].forEach(child => { if (!child.classList.contains('sec-login-step')) child.hidden = true; });
     form.insertAdjacentHTML('beforeend', `<div class="sec-login-step">
-      <h3>${esc(t('sec_login_code_title'))}</h3><p class="mu sm" id="sec-login-body">${esc(t('sec_login_code_body'))}</p>
-      ${field('sec-login-code', t('sec_mfa_code'), 'text', 'inputmode="numeric" autocomplete="one-time-code" maxlength="12"')}
-      <p class="mu sm">${esc(t('sec_login_recovery'))}</p>
+      <h3>${esc(t(byEmail ? 'sec_login_email_title' : 'sec_login_code_title'))}</h3>
+      <p class="mu sm" id="sec-login-body">${esc(byEmail ? (info.codeSentTo ? tf('sec_login_email_body', { email: info.codeSentTo }) : '') : t('sec_login_code_body'))}</p>
+      ${field('sec-login-code', t(byEmail ? 'sec_mfa_email_code' : 'sec_mfa_code'), 'text', 'inputmode="numeric" autocomplete="one-time-code" maxlength="12"')}
+      <p class="mu sm">${esc(t(byEmail ? 'sec_login_email_recovery' : 'sec_login_recovery'))}</p>
       <button type="button" class="btn bp w100 mt8" id="sec-login-verify">${esc(t('sec_login_verify'))}</button>
-      ${emailCode ? `<button type="button" class="btn bs w100 mt8" id="sec-login-email">✉️ ${esc(tf('sec_login_email', { email: emailCode }))}</button>` : ''}
+      ${emailCode || byEmail ? `<button type="button" class="btn bs w100 mt8" id="sec-login-email">✉️ ${esc(byEmail ? t('sec_login_email_again') : tf('sec_login_email', { email: emailCode }))}</button>` : ''}
       <button type="button" class="btn bgh w100 mt8" id="sec-login-back">${esc(t('sec_login_back'))}</button></div>`);
     const input = $('sec-login-code');
     input.focus();
@@ -187,6 +270,8 @@
     $('sec-login-verify').addEventListener('click', verify);
     $('sec-login-back').addEventListener('click', resetLogin);
     $('sec-login-email')?.addEventListener('click', sendEmailCode);
+    if (byEmail && info.sendError) amsg(info.sendError);
+    if (byEmail && info.codeSentTo) waitButton('sec-login-email', 'sec_login_email_again', 'sec_login_email_wait', 60);
   }
   // Phone unavailable: the server emails a one-time code (10 minutes); another can be asked for after a minute.
   async function sendEmailCode() {
@@ -197,13 +282,7 @@
       $('sec-login-body').textContent = tf('sec_login_email_sent', { email: result.sentTo });
       $('amsg').innerHTML = '';
       $('sec-login-code').value = ''; $('sec-login-code').focus();
-      let wait = 60;
-      const tick = () => {
-        const current = document.getElementById('sec-login-email'); if (!current) return;
-        if (wait <= 0) { current.disabled = false; current.textContent = `✉️ ${t('sec_login_email_again')}`; return; }
-        current.textContent = `✉️ ${tf('sec_login_email_wait', { seconds: wait-- })}`; setTimeout(tick, 1000);
-      };
-      tick();
+      waitButton('sec-login-email', 'sec_login_email_again', 'sec_login_email_wait', 60);
     } catch (error) {
       amsg(error.message);
       if (/expired|Sign in again/i.test(error.message)) resetLogin(); else button.disabled = false;
@@ -232,5 +311,5 @@
     } finally { if (document.getElementById('sec-login-verify')) button.disabled = false; }
   }
 
-  window.HFASecurity = { renderPage, startSetup, confirmSetup, showDisable, disable, askCode, resetLogin, needsMfa };
+  window.HFASecurity = { renderPage, startSetup, confirmSetup, startEmailSetup, confirmEmailSetup, showDisable, disable, askCode, resetLogin, needsMfa };
 })();
