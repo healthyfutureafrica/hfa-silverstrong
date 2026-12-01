@@ -1176,7 +1176,7 @@ body{font-size:15px}
         <h3 id="lnd-adm-t">Admin Panel</h3><p id="lnd-adm-p">Audit, manage &amp; oversee all users</p>
         <div class="pa" data-i18n="i_access_panel">Access Panel →</div>
       </div>
-      <div class="pc2" onclick="goAuth('login')">
+      <div class="pc2" onclick="showPortalChoice('labtech')">
         <div class="pi" style="background:rgba(108,52,131,.18)"><svg width="22" height="22" fill="none" stroke="#d6a8ee" stroke-width="2" viewBox="0 0 24 24"><path d="M10 2v6.5L4.4 19A2 2 0 0 0 6.2 22h11.6a2 2 0 0 0 1.8-3L14 8.5V2"/><path d="M8 2h8"/><path d="M7 16h10"/></svg></div>
         <h3 id="lnd-lab-t">Lab Portal</h3><p id="lnd-lab-p">Upload lab results for specialist review</p>
         <div class="pa" data-i18n="i_access_portal">Access Portal →</div>
@@ -1354,6 +1354,7 @@ body{font-size:15px}
           <button type="button" class="rb" id="rb-n" onclick="setRole('nurse')">Nurse</button>
           <button type="button" class="rb active" id="rb-p" onclick="setRole('patient')">Patient</button>
           <button type="button" class="rb" id="rb-ph" onclick="setRole('pharmacist')">Pharmacist</button>
+          <button type="button" class="rb" id="rb-l" onclick="setRole('labtech')">Lab Technician</button>
         </div>
       </div>
       <div id="reg-common" class="hid">
@@ -1379,6 +1380,11 @@ body{font-size:15px}
       </div>
       </div>
       <div id="phf" class="hid"></div>
+      <div id="lf" class="hid">
+        <div class="fg"><label class="fl" for="rlab" id="lbl-lab-name">Laboratory name</label><input class="fc" type="text" id="rlab" maxlength="160" autocomplete="organization" placeholder="Laboratory name"></div>
+        <div class="fr"><div class="fg"><label class="fl" for="rlab-region" id="lbl-lab-region">Region</label><select class="fc" id="rlab-region"></select></div>
+        <div class="fg"><label class="fl" for="rlab-town" id="lbl-lab-town">Town</label><input class="fc" type="text" id="rlab-town" maxlength="120" placeholder="Town"></div></div>
+      </div>
       <div id="reg-onboarding-note" class="alt ai sm hid" data-i18n="registration_onboarding_note"></div>
       <div id="df">
         <div class="fr"><div class="fg"><label class="fl" data-i18n="specialty">Specialty</label><select class="fc" id="rsp" required data-i18n-values><option value="" id="rsp-def">Select...</option><option value="General Medicine">General Medicine</option><option value="Family Medicine">Family Medicine</option><option value="Internal Medicine">Internal Medicine</option><option value="Emergency Medicine">Emergency Medicine</option><option value="Cardiology">Cardiology</option><option value="Endocrinology">Endocrinology</option><option value="Gastroenterology">Gastroenterology</option><option value="Nephrology">Nephrology</option><option value="Neurology">Neurology</option><option value="Oncology">Oncology</option><option value="Pediatrics">Pediatrics</option><option value="Geriatrics">Geriatrics</option><option value="Obstetrics and Gynecology">Obstetrics and Gynecology</option><option value="Dermatology">Dermatology</option><option value="Ophthalmology">Ophthalmology</option><option value="Otolaryngology (ENT)">Otolaryngology (ENT)</option><option value="Orthopedics">Orthopedics</option><option value="Urology">Urology</option><option value="General Surgery">General Surgery</option><option value="Anesthesiology">Anesthesiology</option><option value="Radiology">Radiology</option><option value="Pathology">Pathology</option><option value="Infectious Disease">Infectious Disease</option><option value="Pulmonology">Pulmonology</option><option value="Rheumatology">Rheumatology</option><option value="Physiotherapy">Physiotherapy</option><option value="Physical Medicine and Rehabilitation">Physical Medicine and Rehabilitation</option><option value="Psychiatry">Psychiatry</option><option value="Mental Health">Mental Health</option><option value="Clinical Psychology">Clinical Psychology</option><option value="Counseling Psychology">Counseling Psychology</option><option value="Behavioral Health">Behavioral Health</option><option value="Psychotherapy">Psychotherapy</option><option value="Public Health">Public Health</option></select></div><div class="fg"><label class="fl" data-i18n="license_no">License No.</label><input class="fc" type="text" id="rli" data-v="licence" maxlength="60" placeholder="CM-MED-YYYY-XXXX"></div></div>
@@ -1684,7 +1690,7 @@ const T = {
     // Approval workflow
     pending_approval:'Pending Approval', rejected:'Rejected',
     pending_approvals_nav:'Pending Approvals', pending_approvals_title:'Pending Approvals',
-    pending_approvals_sub:'Review doctor, nurse and pharmacist applications before granting platform access',
+    pending_approvals_sub:'Review doctor, nurse, pharmacist and lab technician applications before granting platform access',
     no_pending_approvals:'No applications are awaiting review.',
     approve:'Approve', reject:'Reject',
     approve_confirm_title:'Approve this application?', approve_confirm_body:'will gain full access to operate on the platform.',
@@ -2052,7 +2058,7 @@ const T = {
     // Approval workflow
     pending_approval:'En Attente d\'Approbation', rejected:'Rejeté',
     pending_approvals_nav:'Approbations en Attente', pending_approvals_title:'Approbations en Attente',
-    pending_approvals_sub:'Examinez les candidatures de médecins, infirmiers et pharmaciens avant d\'accorder l\'accès à la plateforme',
+    pending_approvals_sub:'Examinez les candidatures de médecins, infirmiers, pharmaciens et techniciens de laboratoire avant d\'accorder l\'accès à la plateforme',
     no_pending_approvals:'Aucune candidature en attente d\'examen.',
     approve:'Approuver', reject:'Rejeter',
     approve_confirm_title:'Approuver cette candidature ?', approve_confirm_body:'obtiendra un accès complet pour opérer sur la plateforme.',
@@ -2959,7 +2965,7 @@ async function backendRegister(localUser) {
   if (ApiState.busy) return;
   ApiState.busy=true;
   const payload={};
-  ['name','email','password','role','phone','whatsappNumber','whatsappNotificationsConsent','specialty','hospital','department','consultationFee','idDocumentType','subscriptionTier'].forEach(key=>{if(localUser[key]!==undefined&&localUser[key]!=='')payload[key]=localUser[key];});
+  ['name','email','password','role','phone','whatsappNumber','whatsappNotificationsConsent','specialty','hospital','department','consultationFee','idDocumentType','subscriptionTier','laboratory','labRegion','labTown'].forEach(key=>{if(localUser[key]!==undefined&&localUser[key]!=='')payload[key]=localUser[key];});
   // Professional licence numbers go to the server so an administrator can verify them (nurses enter it as nurseId).
   const licence=localUser.licenseNo||(localUser.role==='nurse'?localUser.nurseId:'');
   if (licence) payload.licenseNo=String(licence).trim().slice(0,60);
@@ -3444,11 +3450,11 @@ function goAuth(tab, role) {
 }
 function showPortalChoice(role) {
   if (noAccounts() && !demoAccountForRole(role)) return showAccountsUnavailable();
-  const label = role==='pharmacist' ? (LANG==='fr'?'Portail Pharmacien':'Pharmacist Portal') : role==='patient' ? (LANG==='fr'?'Portail Patient':'Patient Portal') : role;
+  const label = role==='pharmacist' ? (LANG==='fr'?'Portail Pharmacien':'Pharmacist Portal') : role==='patient' ? (LANG==='fr'?'Portail Patient':'Patient Portal') : role==='labtech' ? t('lab_portal') : role;
   openMo(`<div class="mh"><div class="mt2">${label}</div><button class="mc" onclick="closeMo()">${IC.x}</button></div>
     <p class="mu sm" style="margin-bottom:16px">${LANG==='fr'?'Avez-vous déjà un compte ?':'Do you already have an account?'}</p>
     <div class="mf" style="justify-content:stretch;gap:10px">
-      <button class="btn bs" style="flex:1" onclick="closeMo();goAuth('login')">${t('sign_in')}</button>
+      <button class="btn bs" style="flex:1" onclick="closeMo();goAuth('login'${role==='labtech'?",'labtech'":''})">${t('sign_in')}</button>
       <button class="btn bp" style="flex:1" onclick="closeMo();goAuth('register','${role}')">${t('register')}</button>
     </div>`);
 }
@@ -3577,6 +3583,10 @@ function setRole(r) {
   $('nf').classList.add('hid');
   $('pf').classList.toggle('hid', r!=='patient');
   $('rb-ph').classList.toggle('active',r==='pharmacist');
+  $('rb-l').classList.toggle('active',r==='labtech');
+  $('rb-l').textContent=t('lab_technician');
+  $('lf').classList.toggle('hid',r!=='labtech');
+  if (r==='labtech') fillLabRegistration();
   $('phf').classList.add('hid');
   $('reg-common').classList.remove('hid');
   $('reg-submit').classList.remove('hid');
@@ -3591,6 +3601,18 @@ function setRole(r) {
   if (typeof HFAPatientRegistration!=='undefined') HFAPatientRegistration.unmount();
 }
 
+// Lab technicians give their laboratory and its location; an administrator approves the account.
+const LAB_REGIONS = [['adamawa','Adamawa','Adamaoua'],['centre','Centre','Centre'],['east','East','Est'],['far_north','Far North','Extrême-Nord'],['littoral','Littoral','Littoral'],['north','North','Nord'],['north_west','North West','Nord-Ouest'],['west','West','Ouest'],['south','South','Sud'],['south_west','South West','Sud-Ouest']];
+function fillLabRegistration() {
+  const fr=LANG==='fr', select=$('rlab-region'), chosen=select.value;
+  select.innerHTML=`<option value="">${fr?'Choisir...':'Select...'}</option>`+LAB_REGIONS.map(([value,en,fre])=>`<option value="${value}">${fr?fre:en}</option>`).join('');
+  select.value=chosen;
+  $('lbl-lab-name').textContent=fr?'Nom du laboratoire':'Laboratory name';
+  $('rlab').placeholder=fr?'Nom du laboratoire':'Laboratory name';
+  $('lbl-lab-region').textContent=fr?'Région':'Region';
+  $('lbl-lab-town').textContent=fr?'Ville':'Town';
+  $('rlab-town').placeholder=fr?'Ville':'Town';
+}
 function tabIsRegister() { return !$('fr').classList.contains('hid'); }
 function updateAuthLayout(tab) {
   const wrap=$('auth-wrap'),chip=$('auth-role-chip');
@@ -3598,7 +3620,7 @@ function updateAuthLayout(tab) {
   wrap.classList.toggle('auth-register',tab==='register');
   wrap.classList.toggle('auth-login',tab!=='register');
   if (!AUTH_SELECTED_ROLE) { chip.classList.add('hid'); chip.textContent=''; return; }
-  const labels={patient:t('patient'),doctor:t('doctor'),nurse:t('nurse'),pharmacist:t('pharmacist'),labtech:t('labtech'),ambulance:t('ambulance'),admin:t('admin')};
+  const labels={patient:t('patient'),doctor:t('doctor'),nurse:t('nurse'),pharmacist:t('pharmacist'),labtech:t('lab_technician'),ambulance:t('ambulance'),admin:t('admin')};
   chip.textContent=`${tab==='register'?(LANG==='fr'?'Créer un compte':'Create account'):(LANG==='fr'?'Portail':'Portal')}: ${labels[AUTH_SELECTED_ROLE]||AUTH_SELECTED_ROLE}`;
   chip.classList.remove('hid');
 }
@@ -3725,6 +3747,7 @@ function doReg() {
   if (!email&&!/^\+[1-9]\d{7,14}$/.test(phone.replace(/[\s()-]/g,''))) return amsg(t('fill_required'));
   if (pass.length<12) return amsg(t('backend_password_short'));
   if (RROLE==='patient'&&!$('rplan').value) return amsg(t('subscription_plan_required'));
+  if (RROLE==='labtech'&&(!$('rlab').value.trim()||!$('rlab-region').value||!$('rlab-town').value.trim())) return amsg(LANG==='fr'?'Indiquez le nom du laboratoire, sa région et sa ville.':'Enter the laboratory name, region and town.');
   if (!$('rtc').checked) return amsg(t('terms_required'));
   if (!$('rprivacy').checked) return amsg(t('privacy_required'));
   if (!$('rconf').checked) return amsg(t('confidentiality_required'));
@@ -3735,9 +3758,9 @@ function finishReg() {
   const name=$('rn').value.trim(), email=$('re').value.trim(), pass=$('rpa').value, phone=$('rph').value.trim();
   const id = RROLE.slice(0,3)+Date.now();
   // Doctors and nurses require admin verification before they may access the platform.
-  const initialStatus = (RROLE==='doctor'||RROLE==='nurse'||RROLE==='pharmacist') ? 'pending_approval' : 'active';
+  const initialStatus = (RROLE==='doctor'||RROLE==='nurse'||RROLE==='pharmacist'||RROLE==='labtech') ? 'pending_approval' : 'active';
   const base = {id,role:RROLE,name,email,phone,password:pass,status:initialStatus,createdAt:todayD()};
-  const extra = RROLE==='patient' ? {subscriptionTier:$('rplan').value} : {};
+  const extra = RROLE==='patient' ? {subscriptionTier:$('rplan').value} : RROLE==='labtech' ? {laboratory:$('rlab').value.trim(),labRegion:$('rlab-region').value,labTown:$('rlab-town').value.trim()} : {};
   const finalize = () => {
     // Accounts exist only on the HFA server; this browser never creates one.
     if (!ApiState.enabled) { amsg(t('accounts_unavailable_body'),'i'); return; }
@@ -3980,7 +4003,7 @@ function topBtn(html) { $('tbr').insertAdjacentHTML('afterbegin', html+' '); }
 
 // ═══════════════════════ BADGE HELPERS ═══════════════════════
 function pendingApprovalsCount() {
-  return DB.users.filter(u=>['doctor','nurse','pharmacist'].includes(u.role)&&u.status==='pending_approval').length + DB.users.filter(u=>u.role==='doctor'&&u.doctorPhotoSubmission?.status==='pending').length;
+  return DB.users.filter(u=>['doctor','nurse','pharmacist','labtech'].includes(u.role)&&u.status==='pending_approval').length + DB.users.filter(u=>u.role==='doctor'&&u.doctorPhotoSubmission?.status==='pending').length;
 }
 function pendingApprovalsLabel() {
   const n = pendingApprovalsCount();
@@ -4431,7 +4454,7 @@ function renderManage(pc, roleFilter, title) {
 function renderApprovals(pc) {
   if (CU.role!=='admin') return;
   $('tbt').textContent = t('pending_approvals_title');
-  const pending = DB.users.filter(u=>(['doctor','nurse','pharmacist'].includes(u.role)||(u.role==='admin'&&isSuperAdmin(CU)))&&u.status==='pending_approval');
+  const pending = DB.users.filter(u=>(['doctor','nurse','pharmacist','labtech'].includes(u.role)||(u.role==='admin'&&isSuperAdmin(CU)))&&u.status==='pending_approval');
   pc.innerHTML=`<div class="page">
     <div class="ph"><h2>${t('pending_approvals_title')}</h2><p>${t('pending_approvals_sub')}</p></div>
     <div class="card">${pending.length===0?`<p class="mu sm">${t('no_pending_approvals')}</p>`:`<div class="tw"><table>
@@ -4439,10 +4462,10 @@ function renderApprovals(pc) {
       <tbody>${pending.map(u=>`<tr>
         <td><div style="display:flex;align-items:center;gap:10px">
           <div class="av" style="width:30px;height:30px;font-size:.68rem">${hx(ini(u.name))}</div>
-          <div><div class="bo sm">${hx(u.name)}</div><div class="mu sm">${u.email} · ${u.role==='pharmacist'?t('pharmacist'):u.role==='doctor'?t('doctor'):u.role==='nurse'?t('nurse'):t('admin_role_lbl')}</div></div>
+          <div><div class="bo sm">${hx(u.name)}</div><div class="mu sm">${u.email} · ${u.role==='pharmacist'?t('pharmacist'):u.role==='doctor'?t('doctor'):u.role==='nurse'?t('nurse'):u.role==='labtech'?t('lab_technician'):t('admin_role_lbl')}</div></div>
         </div></td>
         <td class="mu sm">${u.phone||'—'}</td>
-        <td class="sm">${tv(u.role==='pharmacist'?pharmacyCredentialSummary(u):u.specialty||u.adminRole||'—')}</td>
+        <td class="sm">${u.role==='labtech'?hx([u.laboratory,u.labTown].filter(Boolean).join(' · ')||'—'):tv(u.role==='pharmacist'?pharmacyCredentialSummary(u):u.specialty||u.adminRole||'—')}</td>
         <td class="mu sm">${u.createdAt}</td>
         <td><span class="badge bwa">${t('awaiting_review')}</span></td>
         <td><div style="display:flex;gap:4px">

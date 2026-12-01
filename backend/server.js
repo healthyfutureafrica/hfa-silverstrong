@@ -268,7 +268,8 @@ function createApp(config, store, provider) {
 
   app.post('/api/auth/register', authLimit, express.json({ limit: '7mb' }), async (request, response) => {
     const input = registration.parse(request.body);
-    if (input.role === 'labtech') return response.status(403).json({ error: 'Administrator provisions laboratory staff' });
+    // Lab technicians sign up from the Lab portal and wait for an administrator to approve them.
+    if (input.role === 'labtech' && (!input.laboratory || !input.labRegion || !input.labTown)) return response.status(400).json({ error: 'laboratory: Enter the laboratory name, region and town' });
     if (input.role === 'ambulance') return response.status(403).json({ error: 'Administrator provisions ambulance crews' });
     if ((input.healthProfile || input.vaccinationDocument) && !filesConfigured(config)) return response.status(503).json({ error: 'Encrypted health record storage is not configured' });
     if (input.hospitalId && !listedHospital(input.hospitalId)) return response.status(400).json({ error: 'hospitalId: Choose a hospital from the list' });
@@ -296,7 +297,7 @@ function createApp(config, store, provider) {
     let user;
     try {
       if (taken()) { const error = taken(); store.db.exec('ROLLBACK'); return response.status(409).json({ error }); }
-      user = store.createUser({ ...account, profile: { ...profile(input), onboardingRequired: true,
+      user = store.createUser({ ...account, profile: { ...profile(input), onboardingRequired: input.role !== 'labtech',
         ...(input.role === 'patient' ? { subscription: trialDays > 0 ? trialSubscription(subscriptionTier, trialDays) : { tier: subscriptionTier, status: 'pending_payment', amount: SUBSCRIPTION_XAF[subscriptionTier], currency: 'XAF', monthlyVisitsAllowed: subscriptionTier === 'premium' ? 1 : 0, paymentStatus: 'due' } } : {}),
         ...(input.preferredLanguage ? { preferredLanguage: input.preferredLanguage } : {}),
         ...(idDocument ? { idDocumentType: input.idDocumentType, idDocument, idVerificationStatus: 'pending' } : {}),
