@@ -1472,6 +1472,7 @@ describe('index.html sanity checks', () => {
   test('patients completing their profile can still open Subscriptions and Health coverage', () => {
     expect(content).toContain("(setupPage==='complete-profile' && CU.role==='patient') ? ['subscriptions','my-coverage']");
     expect(content).toContain('const payable = !isCurrent || !!sub.trial;');
+    expect(content).toContain("&& !(r==='patient' && page==='my-coverage')) { page='security'; CP='security'; }");
     expect(content).toContain("...(r==='patient'?[{id:'subscriptions',l:()=>t('subscriptions'),i:'go'},...coverageItem]:[])");
   });
 });

@@ -3886,7 +3886,8 @@ function renderPage(page) {
   updateLangButtons();
   if (typeof PortalAccess!=='undefined') PortalAccess.renderBanner();
   // Administrators must turn on two-step sign-in before using admin tools (the server enforces it too).
-  if (typeof HFASecurity!=='undefined' && HFASecurity.needsMfa() && !['security','privacy','confidentiality','my-data'].includes(page)) { page='security'; CP='security'; }
+  // Patients can open Health coverage before two-step sign-in is set up (the owner's choice).
+  if (typeof HFASecurity!=='undefined' && HFASecurity.needsMfa() && !['security','privacy','confidentiality','my-data'].includes(page) && !(r==='patient' && page==='my-coverage')) { page='security'; CP='security'; }
   if (page==='security' && typeof HFASecurity!=='undefined') return HFASecurity.renderPage(pc);
   if (page==='my-data' && typeof HFAPrivacy!=='undefined') return HFAPrivacy.renderPage(pc);
   if (page==='privacy-requests' && r==='admin' && typeof HFAPrivacy!=='undefined') return HFAPrivacy.renderAdmin(pc);

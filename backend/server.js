@@ -194,7 +194,8 @@ function createApp(config, store, provider) {
     request.impersonator = details.impersonator; // set while a Super Admin is signed in as this account
     request.guardian = details.guardian; // set while a parent or carer manages a family member's care
     // A family member has no sign-in of their own: the guardian already passed two-step sign-in.
-    if (config.requireMfa && !user.mfaEnabled && !details.impersonator && !details.guardian && !(request.method === 'GET' && request.path === '/api/session') && !mfaRoute && !emergencyRoute) {
+    // Health coverage (CSU and partner insurers) is open to patients before two-step sign-in is set up (owner's choice).
+    if (config.requireMfa && !user.mfaEnabled && !details.impersonator && !details.guardian && !(request.method === 'GET' && request.path === '/api/session') && !mfaRoute && !emergencyRoute && !coverageRoute) {
       return response.status(403).json({ error: 'Set up two-step sign-in before using your account', code: 'mfa_required' });
     }
     next();

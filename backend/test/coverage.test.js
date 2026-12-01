@@ -121,3 +121,17 @@ test('a patient still completing their profile can open their plan and their hea
     assert.equal((await fresh('/api/notifications')).status, 403);
   } finally { await new Promise(resolve => server.close(resolve)); store.close(); }
 });
+
+test('with two-step sign-in required, a patient who has not set it up can still open Health coverage, and nothing else', async () => {
+  const store = new Store();
+  const server = createApp({ ...config, requireMfa: true }, store, {}).listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const user = store.createUser({ name: 'Synthetic No MFA', email: 'nomfa-cov@example.invalid', role: 'patient', profile: { onboardingRequired: true, subscription: { tier: 'essential', status: 'pending_payment' } } }, 'x', 'active');
+    const token = store.createSession(user.id);
+    const get = path => fetch(base + path, { headers: { Cookie: `hfa_session=${token}` } });
+    assert.equal((await get('/api/v1/coverage')).status, 200);
+    assert.equal((await get('/api/notifications')).status, 403);
+  } finally { await new Promise(resolve => server.close(resolve)); store.close(); }
+});
