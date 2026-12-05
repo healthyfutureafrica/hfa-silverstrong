@@ -225,6 +225,42 @@ All three are held on the server (`backend/governance.js`, `governance-ui.js`):
   their sidebar) and resolve them with a written note; administrators see counts only. A clinician should review
   the drug lists before use with real patients.
 
+## Laboratory specimens and the Cameroon–US Specimen Sharing Agreement
+
+Server: `backend/specimens.js`; screens: `specimens-ui.js`; tests: `backend/test/specimens.test.js`.
+
+The Specimen Sharing Agreement between the Government of the United States and the Government of Cameroon (signed
+in Yaoundé on 16 December 2025, in force since 15 January 2026, TIAS 26-115) covers specimens and related data on
+novel and emerging infectious diseases with epidemic or pandemic potential. The Government of Cameroon agrees to start
+sharing within 5 days of a request (Art. 2a). Where a specimen is objectively insufficient, it shares it with no one
+else and shares new specimens from the same case within 24 to 48 hours (Art. 2c). Everything is done under domestic
+law, including the protection of human subjects, with a document describing the specimens (Art. 5e). The duties are
+the Government's; HFA, a private platform, makes sure its laboratories can answer the Ministry of Public Health in time:
+
+- **Specimen register (laboratory, *Specimen register*).** Every sample received for a lab order gets a code
+  (`SP-2026-000001`), its type, collection time, condition (rejections need a reason), aliquots, storage and place.
+  Every later step is kept as chain of custody: result, aliquots used, moved, reported to surveillance, destroyed,
+  handed over.
+- **Priority diseases.** Cholera, meningitis, measles, mpox, yellow fever, viral haemorrhagic fevers, new influenza,
+  new coronaviruses, polio/AFP, plague, anthrax, diphtheria and unexplained clusters. A specimen marked suspected or
+  confirmed is held (it cannot be destroyed), administrators are told, and the laboratory must record that it reported
+  the case to the surveillance system (IDSR) within 24 hours; late reports are flagged.
+- **Test data analysis.** Laboratories see their own data; administrators see all of HFA, by test, region, week and
+  specimen type: volumes, rejections, positivity and median turnaround (collection to arrival, order to arrival,
+  arrival to result). The weekly CSV for the Ministry (DHIS2 style) hides counts below 3.
+- **Official requests (administrators, *Specimens & public health*).** Recorded only from the Ministry of Public
+  Health (MINSANTE), the national reference laboratory or a regional delegation, never from a foreign body directly.
+  Each has the 5-day clock, the chosen specimens, a downloadable de-identified description (specimen code, type,
+  test, result, dates, condition, aliquots, storage, laboratory, region, age band, sex; never the name, HFA number,
+  telephone, birth date or town), and the hand-over record. "Specimens insufficient" needs a written joint assessment
+  with the Ministry, blocks those specimens from any other sharing, and a new specimen for the same disease starts a
+  48-hour clock.
+- **Patients (*My lab samples*).** Each patient sees their samples and whether one was handed to the Ministry
+  (without their name); the hand-over also appears in "Who opened my record" (Law No. 2024/017).
+
+This does not replace legal advice: the Ministry's procedure, the national reference laboratory's packaging and
+transport rules (UN 3373 / IATA) and any MINSANTE data-protection authorisation must be confirmed with them.
+
 ## Nurses working with HFA
 
 Server: `backend/nurse-workforce.js`; screens: `nurse-workforce.js`; tests: `backend/test/nurse-workforce.test.js`.

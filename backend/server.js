@@ -33,6 +33,7 @@ const { installNotifyRoutes } = require('./notify');
 const { installDoctorPhotoRoutes } = require('./doctor-photos');
 const { installHubStats } = require('./hub-stats');
 const { installGovernanceRoutes } = require('./governance');
+const { installSpecimenRoutes } = require('./specimens');
 const { installNurseWorkforceRoutes, recordApplication, nurseApplication } = require('./nurse-workforce');
 const { installEarningsRoutes } = require('./earnings');
 const { installOfflineKeyRoutes, rotateOfflineKey } = require('./offline-keys');
@@ -218,6 +219,7 @@ function createApp(config, store, provider) {
   installAdminAccessRoutes(app,config,store,authenticated,admin,{ cookieToken, withHealth });
   installPrivacyRoutes(app,config,store,authenticated,admin);
   installGovernanceRoutes(app,config,store,authenticated,admin);
+  installSpecimenRoutes(app,config,store,authenticated,admin);
   const workforce = installNurseWorkforceRoutes(app,config,store,authenticated,admin);
   // Nurses' and doctors' earnings; withdrawals are paid only by the automatic payout provider (payouts.js).
   app.locals.earnings = installEarningsRoutes(app,config,store,authenticated,admin,{ provider: config.payoutProvider === undefined ? createPayoutProvider() : config.payoutProvider });
